@@ -1,0 +1,152 @@
+package dev.sonder.mobile.playback
+
+import dev.sonder.mobile.data.TrackDto
+import kotlinx.coroutines.flow.StateFlow
+
+data class UsbOutputStatus(
+    val deviceName: String = "Device Speaker / Audio",
+    val isUsbDac: Boolean = false,
+    val bitPerfectActive: Boolean = false,
+    val negotiatedSampleRate: Int? = null,
+    val negotiatedBitDepth: Int? = null,
+)
+
+data class SignalPathStage(
+    val title: String,
+    val detail: String,
+    val isLossless: Boolean,
+)
+
+data class SignalPathState(
+    val isBitPerfect: Boolean = false,
+    val isLossless: Boolean = false,
+    val summary: String = "Idle",
+    val stages: List<SignalPathStage> = emptyList(),
+)
+
+data class PlaybackState(
+    val queue: List<TrackDto> = emptyList(),
+    val currentIndex: Int = -1,
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val errorMessage: String? = null,
+    val signalPath: SignalPathState = SignalPathState(),
+) {
+    val currentTrack: TrackDto?
+        get() = queue.getOrNull(currentIndex)
+}
+
+/**
+ * Playback boundary. Implemented in v1 by Media3 ExoPlayer ([Media3PlaybackBackend]);
+ * v2 can add a Rust/Oboe `UniFFI` backend for DSD & PEQ behind the same interface.
+ */
+interface PlaybackBackend {
+    val state: StateFlow<PlaybackState>
+
+    fun playQueue(
+        tracks: List<TrackDto>,
+        startIndex: Int,
+        streamUrlOf: (Long) -> String,
+        artUrlOf: (String?) -> String?,
+    )
+
+    fun play()
+    fun pause()
+    fun togglePlayPause()
+    fun seekTo(positionMs: Long)
+    fun next()
+    fun previous()
+    fun stop()
+    fun release()
+}
+
+/**
+ * Pure computation of the truthful Signal Path for UI display and unit testing.
+ */
+fun computeSignalPath(track: TrackDto?, usbOutput: UsbOutputStatus): SignalPathState {
+    if (track == null) return SignalPathState()
+    if (track.isDsd) {
+        return SignalPathState(
+            isBitPerfect = false,
+            isLossless = false,
+            summary = "DSD not supported in v1",
+            stages = listOf(
+                SignalPathStage(
+                    title = "Source",
+                    detail = "${track.format.uppercase()} · ${formatRate(track.sampleRate)} (DSD)",
+                    isLossless = false,
+                ),
+            ),
+        )
+    }
+
+    val codecUpper = track.format.uppercase()
+    val rateStr = formatRate(track.sampleRate)
+    val depthStr = track.bitDepth?.let { "$it-bit" } ?: "PCM"
+    val decodedOnServer = track.format.equals("alac", ignoreCase = true) ||
+        track.format.equals("aiff", ignoreCase = true)
+
+    val stages = buildList {
+        add(
+            SignalPathStage(
+                title = "Source",
+                detail = "$codecUpper · $rateStr / $depthStr · ${track.channels}ch",
+                isLossless = true,
+            ),
+        )
+        if (decodedOnServer) {
+            add(
+                SignalPathStage(
+                    title = "Server Decode",
+                    detail = "Lossless $codecUpper → PCM WAV ($rateStr / $depthStr)",
+                    isLossless = true,
+                ),
+            )
+        }
+        add(
+            SignalPathStage(
+                title = "Transport",
+                detail = "Pinned-TLS LAN HTTPS",
+                isLossless = true,
+            ),
+        )
+        add(
+            SignalPathStage(
+                title = "Output",
+                detail = when {
+                    usbOutput.isUsbDac && usbOutput.bitPerfectActive ->
+                        "${usbOutput.deviceName} · USB Bit-Perfect"
+                    usbOutput.isUsbDac ->
+                        "${usbOutput.deviceName} · Android OS Mixer"
+                    else ->
+                        "${usbOutput.deviceName} · Android OS Mixer"
+                },
+                isLossless = usbOutput.bitPerfectActive,
+            ),
+        )
+    }
+
+    val bitPerfect = usbOutput.isUsbDac && usbOutput.bitPerfectActive
+    val summary = if (bitPerfect) {
+        "Bit-Perfect · $rateStr / $depthStr"
+    } else {
+        "Lossless Stream · $rateStr / $depthStr"
+    }
+
+    return SignalPathState(
+        isBitPerfect = bitPerfect,
+        isLossless = true,
+        summary = summary,
+        stages = stages,
+    )
+}
+
+fun formatRate(rateHz: Int): String =
+    if (rateHz >= 1000) {
+        val khz = rateHz / 1000.0
+        if (khz % 1.0 == 0.0) "${khz.toInt()} kHz" else "%.1f kHz".format(khz)
+    } else {
+        "$rateHz Hz"
+    }

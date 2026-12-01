@@ -1,0 +1,100 @@
+package dev.sonder.mobile.data
+
+import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+
+class SonderApiClientTest {
+    private lateinit var server: MockWebServer
+    private lateinit var api: SonderApiClient
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request().newBuilder()
+                    .header("Authorization", "Bearer test-secret-token")
+                    .build()
+                chain.proceed(req)
+            }
+            .build()
+        api = SonderApiClient(server.url("/").toString(), client)
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    @Test
+    fun parsesPaginatedTracksWithArtColorsAndSendsBearerHeader() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "items": [
+                        {
+                          "id": 42,
+                          "title": "Blue in Green",
+                          "artist": "Miles Davis",
+                          "album": "Kind of Blue",
+                          "albumId": 7,
+                          "trackNo": 3,
+                          "discNo": 1,
+                          "durationMs": 337000,
+                          "format": "flac",
+                          "sampleRate": 192000,
+                          "bitDepth": 24,
+                          "channels": 2,
+                          "isDsd": false,
+                          "artHash": "0123456789abcdef0123456789abcdef",
+                          "artColors": ["#1a2b3c", "#4d5e6f"],
+                          "isFavorite": true
+                        }
+                      ],
+                      "total": 250,
+                      "limit": 50,
+                      "offset": 100
+                    }
+                    """.trimIndent(),
+                ),
+        )
+
+        val page = api.tracks(limit = 50, offset = 100)
+        assertEquals(250, page.total)
+        assertEquals(50, page.limit)
+        assertEquals(100, page.offset)
+        assertEquals(1, page.items.size)
+        val track = page.items.first()
+        assertEquals(42L, track.id)
+        assertEquals(listOf("#1a2b3c", "#4d5e6f"), track.artColors)
+        assertEquals(192000, track.sampleRate)
+        assertEquals(24, track.bitDepth)
+
+        val recorded = server.takeRequest()
+        assertEquals("/api/v1/library/tracks?limit=50&offset=100", recorded.path)
+        assertEquals("Bearer test-secret-token", recorded.getHeader("Authorization"))
+    }
+
+    @Test
+    fun streamAndArtUrlsNeverContainTokens() {
+        val stream = api.streamUrl(99L)
+        val art = api.artUrl("0123456789abcdef", full = true)!!
+        assertFalse(stream.contains("token"))
+        assertFalse(art.contains("token"))
+        assertEquals(true, stream.endsWith("/api/v1/stream/99"))
+        assertEquals(true, art.endsWith("/api/v1/art/0123456789abcdef?size=full"))
+        assertNull(api.artUrl(null))
+    }
+}
