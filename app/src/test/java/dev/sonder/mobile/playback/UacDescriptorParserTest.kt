@@ -126,6 +126,30 @@ class UacDescriptorParserTest {
     }
 
     @Test
+    fun resolvesUac2ClockSelectorToClockSourceId() {
+        val raw = bytesOf(
+            // AudioControl UAC2 (if=0, proto=0x20)
+            9, 0x04, 0, 0, 0, 0x01, 0x01, 0x20, 0,
+            // CS_INTERFACE Clock Source (id=41)
+            8, 0x24, 0x0A, 41, 0x03, 0x07, 0x00, 0,
+            // CS_INTERFACE Clock Selector (id=40, nrInPins=1, baCSourceID[0]=41)
+            7, 0x24, 0x0B, 40, 1, 41, 0,
+            // CS_INTERFACE Input Terminal (termId=1, bCSourceID=40 -> Clock Selector)
+            17, 0x24, 0x02, 1, 0x01, 0x01, 0, 40, 2, 0x03, 0x00, 0x00, 0x00, 0, 0, 0, 0,
+            // AudioStreaming UAC2 alt=1 (if=1, alt=1)
+            9, 0x04, 1, 1, 1, 0x01, 0x02, 0x20, 0,
+            16, 0x24, 0x01, 1, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 2, 0x03, 0x00, 0x00, 0x00, 0,
+            6, 0x24, 0x02, 0x01, 4, 24,
+            7, 0x05, 0x01, 0x05, 0x08, 0x03, 1,
+        )
+
+        val parsed = UacDescriptorParser.parse(raw)!!
+        assertEquals(listOf(41), parsed.clockSourceIds)
+        val alt = parsed.streamingAltSettings.single()
+        assertEquals(41, alt.clockSourceId)
+    }
+
+    @Test
     fun handlesMalformedOrNonAudioDescriptorsGracefully() {
         assertNull(UacDescriptorParser.parse(byteArrayOf()))
         assertNull(UacDescriptorParser.parse(byteArrayOf(0, 0x04, 0, 0)))

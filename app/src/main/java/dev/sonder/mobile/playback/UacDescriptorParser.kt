@@ -77,6 +77,7 @@ object UacDescriptorParser {
     // AudioControl CS_INTERFACE subtypes
     private const val AC_INPUT_TERMINAL = 0x02
     private const val AC_CLOCK_SOURCE = 0x0A
+    private const val AC_CLOCK_SELECTOR = 0x0B
 
     // AudioStreaming CS_INTERFACE subtypes
     private const val AS_GENERAL = 0x01
@@ -92,6 +93,7 @@ object UacDescriptorParser {
         var controlInterfaceNumber: Int? = null
         var controlVersion = UacVersion.UAC1
         val clockSourceIds = mutableListOf<Int>()
+        val clockSelectorFirstSource = mutableMapOf<Int, Int>()
         val terminalToClockSource = mutableMapOf<Int, Int>()
         val altSettings = mutableListOf<UacAltSetting>()
 
@@ -123,8 +125,16 @@ object UacDescriptorParser {
                 pendingChannels > 0
             ) {
                 val ver = if (currentProtocol == UAC2_PROTOCOL) UacVersion.UAC2 else UacVersion.UAC1
-                val resolvedClockId = pendingTerminalLink?.let { terminalToClockSource[it] }
-                    ?: clockSourceIds.firstOrNull()
+                val rawClockEntity = pendingTerminalLink?.let { terminalToClockSource[it] }
+                val resolvedClockId = when {
+                    rawClockEntity == null -> clockSourceIds.firstOrNull()
+                    rawClockEntity in clockSourceIds -> rawClockEntity
+                    rawClockEntity in clockSelectorFirstSource -> {
+                        val selTarget = clockSelectorFirstSource[rawClockEntity]
+                        if (selTarget != null && selTarget in clockSourceIds) selTarget else clockSourceIds.firstOrNull()
+                    }
+                    else -> clockSourceIds.firstOrNull()
+                }
                 altSettings += UacAltSetting(
                     interfaceNumber = currentIfNumber,
                     alternateSetting = currentAltSetting,
@@ -189,6 +199,13 @@ object UacDescriptorParser {
                                 val termId = u8(rawDescriptors, offset + 3)
                                 val clockSourceId = u8(rawDescriptors, offset + 7)
                                 terminalToClockSource[termId] = clockSourceId
+                            }
+                            AC_CLOCK_SELECTOR -> if (isUac2 && length >= 7) {
+                                val selectorId = u8(rawDescriptors, offset + 3)
+                                val nrInPins = u8(rawDescriptors, offset + 4)
+                                if (nrInPins > 0 && length >= 6) {
+                                    clockSelectorFirstSource[selectorId] = u8(rawDescriptors, offset + 5)
+                                }
                             }
                         }
 

@@ -162,4 +162,31 @@ class RemoteStreamCacheTest {
             cache.release()
         }
     }
+
+    @Test
+    fun awaitMoreBytesOrCompleteRespectsMinDeltaBytes() = runBlocking {
+        val payload = ByteArray(256 * 1024) { it.toByte() }
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(Buffer().write(payload))
+                .throttleBody(64 * 1024L, 50, java.util.concurrent.TimeUnit.MILLISECONDS),
+        )
+
+        val cache = RemoteStreamCache(
+            cacheDir = cacheDir,
+            callFactory = OkHttpClient(),
+            initialBufferBytes = 32 * 1024L,
+        )
+        try {
+            val handle = cache.startStream(606L, server.url("/api/v1/stream/606").toString())
+            handle.awaitReady()
+            val after = handle.bytesWritten
+            val ok = handle.awaitMoreBytesOrComplete(after, minDeltaBytes = 128 * 1024L)
+            assertTrue(ok)
+            assertTrue(handle.bytesWritten >= after + 128 * 1024L || handle.isComplete)
+        } finally {
+            cache.release()
+        }
+    }
 }

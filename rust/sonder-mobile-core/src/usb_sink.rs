@@ -88,33 +88,7 @@ impl UsbDirectAudioSink {
     }
 
     pub fn write_pcm(&self, data: Vec<u8>) -> Result<(), CoreError> {
-        if data.is_empty() {
-            return Ok(());
-        }
-        let mut offset = 0;
-        let mut guard = self.shared.ring.lock().unwrap();
-        while offset < data.len() {
-            if let Some(ref err) = guard.error {
-                return Err(CoreError::Io(err.clone()));
-            }
-            if !guard.running {
-                return Err(CoreError::Io("USB sink closed".to_string()));
-            }
-            let free = guard.capacity.saturating_sub(guard.buf.len());
-            if free > 0 {
-                let to_copy = free.min(data.len() - offset);
-                guard.buf.extend(&data[offset..offset + to_copy]);
-                offset += to_copy;
-            } else {
-                let (next_guard, _) = self
-                    .shared
-                    .space_available
-                    .wait_timeout(guard, Duration::from_millis(20))
-                    .unwrap();
-                guard = next_guard;
-            }
-        }
-        Ok(())
+        self.write_pcm_with_stall_timeout(data, Duration::from_secs(2))
     }
 
     pub fn set_paused(&self, paused: bool) {
@@ -143,6 +117,56 @@ impl UsbDirectAudioSink {
         if let Some(handle) = self.worker.lock().unwrap().take() {
             let _ = handle.join();
         }
+    }
+}
+
+impl UsbDirectAudioSink {
+    fn write_pcm_with_stall_timeout(
+        &self,
+        data: Vec<u8>,
+        stall_timeout: Duration,
+    ) -> Result<(), CoreError> {
+        if data.is_empty() {
+            return Ok(());
+        }
+        let mut offset = 0;
+        let mut stalled_since: Option<std::time::Instant> = None;
+        let mut guard = self.shared.ring.lock().unwrap();
+        while offset < data.len() {
+            if let Some(ref err) = guard.error {
+                return Err(CoreError::Io(err.clone()));
+            }
+            if !guard.running {
+                return Err(CoreError::Io("USB sink closed".to_string()));
+            }
+            let free = guard.capacity.saturating_sub(guard.buf.len());
+            if free > 0 {
+                let to_copy = free.min(data.len() - offset);
+                guard.buf.extend(&data[offset..offset + to_copy]);
+                offset += to_copy;
+                stalled_since = None;
+            } else {
+                if guard.paused {
+                    stalled_since = None;
+                } else {
+                    let started = *stalled_since.get_or_insert_with(std::time::Instant::now);
+                    if started.elapsed() >= stall_timeout {
+                        let msg = "USB audio sink stalled (no URB completions)".to_string();
+                        guard.error = Some(msg.clone());
+                        guard.running = false;
+                        self.shared.space_available.notify_all();
+                        return Err(CoreError::Io(msg));
+                    }
+                }
+                let (next_guard, _) = self
+                    .shared
+                    .space_available
+                    .wait_timeout(guard, Duration::from_millis(20))
+                    .unwrap();
+                guard = next_guard;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -467,5 +491,26 @@ mod tests {
         let mut sizer = PacketSizer::new(&cfg);
         let total: usize = (0..8_000).map(|_| sizer.next_packet_bytes()).sum();
         assert_eq!(total, 176_400 * 8);
+    }
+
+    #[test]
+    fn write_pcm_returns_error_when_sink_stalls() {
+        let shared = Arc::new(SharedState {
+            ring: Mutex::new(RingState {
+                buf: VecDeque::from(vec![0u8; 16]),
+                capacity: 16,
+                paused: false,
+                running: true,
+                error: None,
+            }),
+            space_available: Condvar::new(),
+        });
+        let sink = UsbDirectAudioSink {
+            shared,
+            worker: Mutex::new(None),
+        };
+        let res = sink.write_pcm_with_stall_timeout(vec![1u8; 32], Duration::from_millis(60));
+        assert!(res.is_err());
+        assert!(!sink.is_healthy());
     }
 }

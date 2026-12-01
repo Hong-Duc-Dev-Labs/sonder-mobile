@@ -10,6 +10,7 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import android.util.Log
 import androidx.core.content.ContextCompat
 
 data class UsbAudioDacInfo(
@@ -130,21 +131,33 @@ class UsbDirectController(private val context: Context) {
         bitDepth: Int,
         channels: Int,
     ): UsbDirectSession? {
-        val mgr = usbManager ?: return null
-        val dac = findAudioDac() ?: return null
-        if (!mgr.hasPermission(dac.device)) return null
+        val mgr = usbManager ?: run {
+            Log.w(TAG, "openSession: UsbManager unavailable")
+            return null
+        }
+        val dac = findAudioDac() ?: run {
+            Log.w(TAG, "openSession: no USB audio DAC attached")
+            return null
+        }
+        if (!mgr.hasPermission(dac.device)) {
+            Log.w(TAG, "openSession: missing USB permission for ${dac.displayName}")
+            return null
+        }
 
-        val connection = mgr.openDevice(dac.device) ?: return null
+        val connection = mgr.openDevice(dac.device) ?: run {
+            Log.e(TAG, "openSession: UsbManager.openDevice returned null for ${dac.displayName}")
+            return null
+        }
         var claimedControl: UsbInterface? = null
         var claimedStream: UsbInterface? = null
 
         try {
             val raw = connection.rawDescriptors ?: throw IllegalStateException("Missing USB raw descriptors")
             val parsed = UacDescriptorParser.parse(raw)
-                ?: throw IllegalStateException("Unsupported or non-UAC descriptor")
+                ?: throw IllegalStateException("Unsupported or non-UAC descriptor (${raw.size} bytes)")
 
             val alt = UacDescriptorParser.selectBestAltSetting(parsed, sampleRate, bitDepth, channels)
-                ?: throw IllegalStateException("No compatible PCM alt-setting")
+                ?: throw IllegalStateException("No compatible PCM alt-setting for ${sampleRate}Hz/${bitDepth}bit/${channels}ch")
 
             val controlIf = findInterface(dac.device, parsed.controlInterfaceNumber, 0)
             val streamIf = findInterface(dac.device, alt.interfaceNumber, alt.alternateSetting)
@@ -152,18 +165,18 @@ class UsbDirectController(private val context: Context) {
 
             if (controlIf != null && controlIf.id != streamIf.id) {
                 if (!connection.claimInterface(controlIf, true)) {
-                    throw IllegalStateException("Failed to claim AudioControl interface")
+                    throw IllegalStateException("Failed to claim AudioControl interface ${controlIf.id}")
                 }
                 claimedControl = controlIf
             }
 
             if (!connection.claimInterface(streamIf, true)) {
-                throw IllegalStateException("Failed to claim AudioStreaming interface")
+                throw IllegalStateException("Failed to claim AudioStreaming interface ${streamIf.id}")
             }
             claimedStream = streamIf
 
             if (!connection.setInterface(streamIf)) {
-                throw IllegalStateException("Failed to set alt-setting ${alt.alternateSetting}")
+                throw IllegalStateException("Failed to set alt-setting ${alt.alternateSetting} on if=${streamIf.id}")
             }
 
             val rateSetOk = configureSampleRate(
@@ -173,9 +186,15 @@ class UsbDirectController(private val context: Context) {
                 sampleRate = sampleRate,
             )
             if (!rateSetOk) {
-                throw IllegalStateException("DAC rejected sample rate $sampleRate Hz")
+                throw IllegalStateException("DAC rejected sample rate $sampleRate Hz (uac=${alt.uacVersion}, clockId=${alt.clockSourceId})")
             }
 
+            Log.i(
+                TAG,
+                "openSession OK: ${dac.displayName} ${alt.uacVersion} if=${alt.interfaceNumber} alt=${alt.alternateSetting} " +
+                    "ep=0x${alt.endpoint.address.toString(16)} maxPkt=${alt.endpoint.maxPacketSize} interval=${alt.endpoint.interval} " +
+                    "${sampleRate}Hz/${alt.bitResolution}bit(subslot=${alt.subslotSize})",
+            )
             return UsbDirectSession(
                 connection = connection,
                 controlInterface = claimedControl,
@@ -184,7 +203,8 @@ class UsbDirectController(private val context: Context) {
                 deviceName = dac.displayName,
                 sampleRate = sampleRate,
             )
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            Log.e(TAG, "openSession failed for ${dac.displayName} (${sampleRate}Hz/${bitDepth}bit): ${t.message}", t)
             claimedStream?.let { runCatching { connection.releaseInterface(it) } }
             claimedControl?.let { runCatching { connection.releaseInterface(it) } }
             runCatching { connection.close() }
@@ -262,6 +282,7 @@ class UsbDirectController(private val context: Context) {
     }
 
     companion object {
+        private const val TAG = "SonderUsbDirect"
         private const val ACTION_USB_PERMISSION = "dev.sonder.mobile.USB_PERMISSION"
         private const val CONTROL_TIMEOUT_MS = 1_000
     }

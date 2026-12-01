@@ -11,12 +11,15 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import dev.sonder.mobile.data.TrackDto
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +31,7 @@ import uniffi.sonder_mobile_core.RustAudioDecoder
 import uniffi.sonder_mobile_core.TrackReplayGain
 import uniffi.sonder_mobile_core.UsbDirectAudioSink
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 
 /**
@@ -80,6 +84,8 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
     private var activeStreamHandle: RemoteStreamCache.StreamHandle? = null
 
     private var playbackJob: Job? = null
+    private val playbackGeneration = AtomicLong(0L)
+    private var activeGeneration: Long = 0L
     private var noisyReceiverRegistered = false
     private var focusRequest: AudioFocusRequest? = null
     private val stateLock = Any()
@@ -141,7 +147,10 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
 
     private fun startTrackAt(tracks: List<TrackDto>, index: Int, initialSeekMs: Long = 0L) {
         val track = tracks.getOrNull(index) ?: return
-        stopCurrentEngine()
+        val prevJob = playbackJob
+        playbackJob = null
+        prevJob?.cancel()
+        val generation = playbackGeneration.incrementAndGet()
 
         val selectedId = _state.value.selectedOutputId
         val snapshot = usbHelper.discoverOutputs(selectedId)
@@ -174,60 +183,162 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
         }
 
         playbackJob = scope.launch {
-            runTrackLoop(track, index, initialSeekMs)
+            prevJob?.cancelAndJoin()
+            if (playbackGeneration.get() != generation) return@launch
+            runTrackLoop(track, index, initialSeekMs, generation)
         }
     }
 
-    private suspend fun runTrackLoop(track: TrackDto, trackIndex: Int, initialSeekMs: Long = 0L) {
+    private fun isCurrentGeneration(generation: Long): Boolean =
+        scope.isActive && playbackGeneration.get() == generation
+
+    private suspend fun openRemoteDecoderProgressively(
+        streamHandle: RemoteStreamCache.StreamHandle,
+        track: TrackDto,
+        generation: Long,
+    ): RustAudioDecoder? {
+        val readyFile = runCatching { streamHandle.awaitReady() }
+            .onFailure { err ->
+                if (err !is CancellationException) {
+                    Log.w(TAG, "Remote stream awaitReady failed for ${track.title}: ${err.message}", err)
+                }
+            }
+            .getOrNull() ?: return null
+
+        openDecoderFromFile(readyFile, track.format)?.let { return it }
+
+        // Metadata / cover art / moov atom may exceed initial 128 KB; wait for more bytes or completion.
+        while (
+            isCurrentGeneration(generation) &&
+            !streamHandle.isComplete &&
+            !streamHandle.isCancelled &&
+            streamHandle.error == null
+        ) {
+            val prevWritten = streamHandle.bytesWritten
+            Log.i(TAG, "Decoder open deferred for ${track.title} (${track.format}) at ${prevWritten}B; awaiting more data")
+            val ok = streamHandle.awaitMoreBytesOrComplete(
+                afterBytes = prevWritten,
+                minDeltaBytes = PROGRESSIVE_REOPEN_MIN_DELTA_BYTES,
+            )
+            if (!ok || !isCurrentGeneration(generation)) return null
+            openDecoderFromFile(streamHandle.file, track.format)?.let { return it }
+        }
+        return null
+    }
+
+    private fun readNextPcmChunk(
+        targetBits: UInt,
+        streamHandle: RemoteStreamCache.StreamHandle?,
+        track: TrackDto,
+    ): ByteArray? {
+        val res = runCatching {
+            synchronized(stateLock) {
+                activeDecoder?.readPcmBytes(targetBits, CHUNK_FRAMES)
+            }
+        }
+        return res.fold(
+            onSuccess = { it },
+            onFailure = { err ->
+                if (streamHandle != null &&
+                    !streamHandle.isComplete &&
+                    !streamHandle.isCancelled &&
+                    streamHandle.error == null
+                ) {
+                    Log.w(
+                        TAG,
+                        "Partial stream read hit EOF/decode error for ${track.title} at ${streamHandle.bytesWritten}B; awaiting more bytes: ${err.message}",
+                    )
+                    ByteArray(0)
+                } else {
+                    throw err
+                }
+            },
+        )
+    }
+
+    private suspend fun runTrackLoop(
+        track: TrackDto,
+        trackIndex: Int,
+        initialSeekMs: Long = 0L,
+        generation: Long,
+    ) {
         val url = streamUrlResolver(track.id)
         val isRemote = isRemoteStreamUrl(url)
         val isLocal = !isRemote
-        val streamHandle = if (isRemote) {
-            streamCache.startStream(track.id, url).also { handle ->
-                synchronized(stateLock) {
-                    activeStreamHandle = handle
-                }
-            }
-        } else {
-            null
-        }
-
-        val decoder = if (streamHandle != null) {
-            val readyFile = runCatching { streamHandle.awaitReady() }.getOrNull()
-            readyFile?.let { openDecoderFromFile(it, track.format) }
-        } else {
-            openDecoder(url, track.format)
-        }
-
-        if (decoder == null) {
-            streamHandle?.cancel()
-            val fallback = onFallbackToMedia3
-            if (isRemote && fallback != null && scope.isActive) {
-                fallback(_state.value.queue, trackIndex)
-                return
-            }
-            _state.update {
-                it.copy(
-                    isPlaying = false,
-                    isBuffering = false,
-                    errorMessage = "Failed to open ${track.title} with Rust decoder",
-                )
-            }
-            return
-        }
-
-        if (initialSeekMs > 0L) {
-            runCatching { decoder.seekMs(initialSeekMs.toULong()) }
-        }
-
-        synchronized(stateLock) {
-            activeDecoder = decoder
-            runCatching {
-                decoder.setDspConfig(dspSettings.toUniffi(), track.toTrackReplayGain())
-            }
-        }
+        var streamHandle: RemoteStreamCache.StreamHandle? = null
 
         try {
+            streamHandle = if (isRemote) {
+                streamCache.startStream(track.id, url).also { handle ->
+                    synchronized(stateLock) {
+                        if (playbackGeneration.get() != generation) {
+                            handle.cancel()
+                            return
+                        }
+                        activeGeneration = generation
+                        activeStreamHandle = handle
+                    }
+                }
+            } else {
+                synchronized(stateLock) {
+                    if (playbackGeneration.get() != generation) return
+                    activeGeneration = generation
+                }
+                null
+            }
+
+            val decoder = if (streamHandle != null) {
+                openRemoteDecoderProgressively(streamHandle, track, generation)
+            } else {
+                openDecoder(url, track.format)
+            }
+
+            if (!isCurrentGeneration(generation)) {
+                decoder?.let {
+                    runCatching {
+                        it.closeDecoder()
+                        it.close()
+                    }
+                }
+                return
+            }
+
+            if (decoder == null) {
+                Log.w(TAG, "Failed to open ${track.title} (${track.format}) with Rust decoder; isRemote=$isRemote")
+                streamHandle?.cancel()
+                val fallback = onFallbackToMedia3
+                if (isRemote && fallback != null && isCurrentGeneration(generation)) {
+                    fallback(_state.value.queue, trackIndex)
+                    return
+                }
+                _state.update {
+                    it.copy(
+                        isPlaying = false,
+                        isBuffering = false,
+                        errorMessage = "Failed to open ${track.title} with Rust decoder",
+                    )
+                }
+                return
+            }
+
+            if (initialSeekMs > 0L) {
+                runCatching { decoder.seekMs(initialSeekMs.toULong()) }
+            }
+
+            synchronized(stateLock) {
+                if (playbackGeneration.get() != generation) {
+                    runCatching {
+                        decoder.closeDecoder()
+                        decoder.close()
+                    }
+                    return
+                }
+                activeDecoder = decoder
+                runCatching {
+                    decoder.setDspConfig(dspSettings.toUniffi(), track.toTrackReplayGain())
+                }
+            }
+
             val info = decoder.formatInfo()
             val outRate = info.outputSampleRate.toInt().coerceAtLeast(8_000)
             val sourceBits = info.bitDepth.toInt().coerceAtLeast(16)
@@ -237,7 +348,12 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
             val snapshot = usbHelper.discoverOutputs(selectedId)
 
             val usbSession = if (usbDirectEnabled) {
-                usbDirectController.openSession(outRate, sourceBits, channels)
+                Log.i(TAG, "Attempting USB Direct openSession for ${track.title}: ${outRate}Hz/${sourceBits}bit/${channels}ch")
+                usbDirectController.openSession(outRate, sourceBits, channels).also { sess ->
+                    if (sess == null) {
+                        Log.w(TAG, "USB Direct openSession returned null; falling back to AudioTrack")
+                    }
+                }
             } else {
                 null
             }
@@ -252,6 +368,7 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                     channels = channels,
                     subslotSize = sess.subslotSize,
                 ) ?: run {
+                    Log.e(TAG, "UsbDirectAudioSink.open failed for ${sess.deviceName}; closing USB session and falling back to AudioTrack")
                     sess.close()
                     null
                 }
@@ -259,6 +376,14 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
 
             if (usbSession != null && usbSink != null) {
                 synchronized(stateLock) {
+                    if (playbackGeneration.get() != generation) {
+                        runCatching {
+                            usbSink.closeSink()
+                            usbSink.close()
+                        }
+                        runCatching { usbSession.close() }
+                        return
+                    }
                     activeUsbSession = usbSession
                     activeUsbSink = usbSink
                 }
@@ -302,15 +427,13 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
 
                 var lastPositionUpdate = 0L
                 var usbFailed = false
-                while (scope.isActive) {
+                while (isCurrentGeneration(generation)) {
                     if (pausedByUser) {
                         delay(40L)
                         continue
                     }
 
-                    val bytes = synchronized(stateLock) {
-                        activeDecoder?.readPcmBytes(targetBits, CHUNK_FRAMES)
-                    } ?: break
+                    val bytes = readNextPcmChunk(targetBits, streamHandle, track) ?: break
 
                     if (bytes.isEmpty()) {
                         if (awaitMoreStreamBytesIfPending(streamHandle, track)) {
@@ -325,8 +448,10 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                         return
                     }
 
-                    val writeOk = runCatching { usbSink.writePcm(bytes) }.isSuccess
-                    if (!writeOk) {
+                    val writeRes = runCatching { usbSink.writePcm(bytes) }
+                    if (writeRes.isFailure) {
+                        val err = writeRes.exceptionOrNull()
+                        Log.e(TAG, "USB Direct writePcm failed; falling back to AudioTrack: ${err?.message}", err)
                         usbFailed = true
                         break
                     }
@@ -347,14 +472,15 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                 _state.update { it.copy(usbDirectActive = false) }
             }
 
+            if (!isCurrentGeneration(generation)) return
+
             val usbStatus = usbHelper.negotiateForTrack(outRate, sourceBits, selectedId)
             val (encoding, targetBits, bytesPerSample) = choosePcmFormat(sourceBits, usbStatus)
 
             val audioTrack = createAudioTrack(outRate, channels, encoding, bytesPerSample)
-                ?: createAudioTrack(outRate, channels, AudioFormat.ENCODING_PCM_16BIT, 2)?.also {
-                    // Fallback to 16-bit if device rejected 24/32-bit/float
-                }
+                ?: createAudioTrack(outRate, channels, AudioFormat.ENCODING_PCM_16BIT, 2)
             if (audioTrack == null) {
+                Log.e(TAG, "AudioTrack init failed for ${outRate}Hz/${channels}ch")
                 _state.update {
                     it.copy(
                         isPlaying = false,
@@ -368,6 +494,10 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
             audioTrack.preferredDevice = usbHelper.findAudioDeviceInfo(selectedId)
 
             synchronized(stateLock) {
+                if (playbackGeneration.get() != generation) {
+                    runCatching { audioTrack.release() }
+                    return
+                }
                 activeTrack = audioTrack
             }
 
@@ -409,15 +539,13 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
             }
 
             var lastPositionUpdate = 0L
-            while (scope.isActive) {
+            while (isCurrentGeneration(generation)) {
                 if (pausedByUser) {
                     delay(40L)
                     continue
                 }
 
-                val bytes = synchronized(stateLock) {
-                    activeDecoder?.readPcmBytes(actualTargetBits, CHUNK_FRAMES)
-                } ?: break
+                val bytes = readNextPcmChunk(actualTargetBits, streamHandle, track) ?: break
 
                 if (bytes.isEmpty()) {
                     if (awaitMoreStreamBytesIfPending(streamHandle, track)) {
@@ -433,7 +561,7 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                 }
 
                 var offset = 0
-                while (offset < bytes.size && scope.isActive && !pausedByUser) {
+                while (offset < bytes.size && isCurrentGeneration(generation) && !pausedByUser) {
                     val written = audioTrack.write(
                         bytes,
                         offset,
@@ -453,16 +581,24 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                     _state.update { it.copy(positionMs = posMs) }
                 }
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
-            _state.update {
-                it.copy(
-                    isPlaying = false,
-                    isBuffering = false,
-                    errorMessage = t.localizedMessage ?: "Rust playback error",
-                )
+            Log.e(TAG, "Rust playback error for ${track.title}: ${t.message}", t)
+            if (playbackGeneration.get() == generation) {
+                _state.update {
+                    it.copy(
+                        isPlaying = false,
+                        isBuffering = false,
+                        errorMessage = t.localizedMessage ?: "Rust playback error",
+                    )
+                }
             }
         } finally {
-            closeCurrentResources()
+            closeResourcesForGeneration(generation)
+            if (playbackGeneration.get() == generation && _state.value.isBuffering) {
+                _state.update { it.copy(isBuffering = false) }
+            }
         }
     }
 
@@ -517,7 +653,10 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
         } ?: 0L
 
         _state.update { it.copy(isBuffering = true) }
-        val ok = streamHandle.awaitMoreBytesOrComplete(prevWritten)
+        val ok = streamHandle.awaitMoreBytesOrComplete(
+            afterBytes = prevWritten,
+            minDeltaBytes = PROGRESSIVE_REOPEN_MIN_DELTA_BYTES,
+        )
         _state.update { it.copy(isBuffering = false) }
         if (!ok) return false
 
@@ -902,6 +1041,7 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
     }
 
     private fun stopCurrentEngine() {
+        playbackGeneration.incrementAndGet()
         playbackJob?.cancel()
         playbackJob = null
         closeCurrentResources()
@@ -919,6 +1059,13 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
             runCatching { activeUsbSession?.close() }
             activeUsbSession = null
         }
+    }
+
+    private fun closeResourcesForGeneration(generation: Long) {
+        synchronized(stateLock) {
+            if (activeGeneration != generation) return
+        }
+        closeCurrentResources()
     }
 
     private fun closeCurrentResources() {
@@ -978,6 +1125,8 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
     }
 
     companion object {
+        private const val TAG = "SonderRustPlayback"
         private const val CHUNK_FRAMES: UInt = 2048u
+        private const val PROGRESSIVE_REOPEN_MIN_DELTA_BYTES = 128L * 1024L
     }
 }

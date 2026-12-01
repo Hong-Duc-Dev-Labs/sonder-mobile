@@ -1,5 +1,6 @@
 package dev.sonder.mobile.playback
 
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -103,6 +104,7 @@ class RemoteStreamCache(
                 val body = response.body ?: throw IOException("Empty response body")
                 val contentLength = body.contentLength().takeIf { it >= 0L }
                 handle.setContentLength(contentLength)
+                safeLogI("start track=${handle.trackId} contentLength=$contentLength")
 
                 val buffer = ByteArray(READ_CHUNK_BYTES)
                 body.byteStream().use { input ->
@@ -122,6 +124,7 @@ class RemoteStreamCache(
                                 readySignaled = true
                                 handle.recordProgress(total)
                                 handle.signalReady()
+                                safeLogI("ready track=${handle.trackId} bytes=$total")
                             } else if (total % FLUSH_INTERVAL_BYTES < read) {
                                 output.flush()
                                 handle.recordProgress(total)
@@ -134,13 +137,18 @@ class RemoteStreamCache(
                 }
 
                 if (handle.isCancelled) {
+                    safeLogI("cancelled track=${handle.trackId} bytes=${handle.bytesWritten}")
                     handle.fail(CancellationException("Stream cancelled"))
                 } else {
+                    safeLogI("complete track=${handle.trackId} bytes=${handle.bytesWritten}")
                     handle.markComplete()
                     handle.signalReady()
                 }
             }
         } catch (t: Throwable) {
+            if (!handle.isCancelled) {
+                safeLogE("error track=${handle.trackId}: ${t.message}", t)
+            }
             handle.fail(t)
             if (handle.isCancelled || !handle.isReady) {
                 handle.file.delete()
@@ -250,12 +258,18 @@ class RemoteStreamCache(
         suspend fun awaitReady(): File = readyDeferred.await()
 
         /**
-         * Suspends until more than [afterBytes] are written or the stream completes/fails/cancels.
+         * Suspends until at least [afterBytes] + [minDeltaBytes] (or > [afterBytes] when
+         * [minDeltaBytes] == 0) are written, or the stream completes/fails/cancels.
          * Returns `true` if more bytes are available or the stream completed cleanly.
          */
-        suspend fun awaitMoreBytesOrComplete(afterBytes: Long): Boolean {
+        suspend fun awaitMoreBytesOrComplete(
+            afterBytes: Long,
+            minDeltaBytes: Long = 0L,
+        ): Boolean {
+            val target = afterBytes + minDeltaBytes.coerceAtLeast(0L)
             statusVersion.first {
-                _bytesWritten.get() > afterBytes ||
+                val written = _bytesWritten.get()
+                (if (minDeltaBytes > 0L) written >= target else written > afterBytes) ||
                     _isComplete.get() ||
                     _isCancelled.get() ||
                     _error.get() != null
@@ -275,9 +289,18 @@ class RemoteStreamCache(
     }
 
     companion object {
+        private const val TAG = "SonderStreamCache"
         const val DEFAULT_INITIAL_BUFFER_BYTES = 128L * 1024L
         const val DEFAULT_MAX_CACHE_BYTES = 256L * 1024L * 1024L
         private const val READ_CHUNK_BYTES = 16 * 1024
         private const val FLUSH_INTERVAL_BYTES = 64 * 1024L
+
+        private fun safeLogI(msg: String) {
+            runCatching { Log.i(TAG, msg) }
+        }
+
+        private fun safeLogE(msg: String, t: Throwable? = null) {
+            runCatching { Log.e(TAG, msg, t) }
+        }
     }
 }
