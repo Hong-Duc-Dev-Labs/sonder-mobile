@@ -24,6 +24,12 @@ data class SignalPathState(
     val stages: List<SignalPathStage> = emptyList(),
 )
 
+enum class RepeatModeSetting {
+    Off,
+    All,
+    One,
+}
+
 data class PlaybackState(
     val queue: List<TrackDto> = emptyList(),
     val currentIndex: Int = -1,
@@ -31,6 +37,8 @@ data class PlaybackState(
     val isBuffering: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    val repeatMode: RepeatModeSetting = RepeatModeSetting.Off,
+    val shuffleEnabled: Boolean = false,
     val errorMessage: String? = null,
     val signalPath: SignalPathState = SignalPathState(),
 ) {
@@ -58,6 +66,11 @@ interface PlaybackBackend {
     fun seekTo(positionMs: Long)
     fun next()
     fun previous()
+    fun cycleRepeatMode()
+    fun toggleShuffle()
+    fun jumpToIndex(index: Int)
+    fun removeFromQueue(index: Int)
+    fun moveQueueItem(fromIndex: Int, toIndex: Int)
     fun stop()
     fun release()
 }

@@ -1,3 +1,38 @@
 <resources>
     <string name="app_name">Sonder</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_library">Library</string>
+    <string name="nav_search">Search</string>
+
+    <string name="now_playing_title">Now Playing</string>
+    <string name="now_playing_close">Minimize Now Playing</string>
+    <string name="now_playing_toggle_cover">Toggle Vinyl or Cover view</string>
+
+    <string name="control_play">Play</string>
+    <string name="control_pause">Pause</string>
+    <string name="control_next">Next track</string>
+    <string name="control_previous">Previous track</string>
+    <string name="control_shuffle">Shuffle</string>
+    <string name="control_repeat">Repeat mode</string>
+
+    <string name="favorite_marked">Favorited on Desktop (read-only)</string>
+    <string name="favorite_unmarked">Not favorited (read-only)</string>
+    <string name="dsd_unsupported_badge">DSD · Coming in v2</string>
+
+    <string name="action_lyrics">Lyrics</string>
+    <string name="action_queue">Queue</string>
+    <string name="action_retry">Retry</string>
+
+    <string name="lyrics_not_available">No lyrics available for this track.</string>
+    <string name="lyrics_instrumental">Instrumental track</string>
+    <string name="lyrics_source">Source: %1$s</string>
+
+    <string name="signal_path_title">Signal Path</string>
+
+    <string name="queue_title">Queue (%1$d)</string>
+    <string name="queue_move_up">Move up</string>
+    <string name="queue_move_down">Move down</string>
+    <string name="queue_remove">Remove from queue</string>
+
+    <string name="reconnect_banner">Cannot reach %1$s. Check that Sonder Desktop is awake on LAN.</string>
 </resources>

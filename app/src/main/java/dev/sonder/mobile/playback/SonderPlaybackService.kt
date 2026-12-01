@@ -276,6 +276,74 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
         controller?.seekToPreviousMediaItem()
     }
 
+    override fun cycleRepeatMode() {
+        val next = when (_state.value.repeatMode) {
+            RepeatModeSetting.Off -> RepeatModeSetting.All
+            RepeatModeSetting.All -> RepeatModeSetting.One
+            RepeatModeSetting.One -> RepeatModeSetting.Off
+        }
+        controller?.repeatMode = when (next) {
+            RepeatModeSetting.Off -> Player.REPEAT_MODE_OFF
+            RepeatModeSetting.All -> Player.REPEAT_MODE_ALL
+            RepeatModeSetting.One -> Player.REPEAT_MODE_ONE
+        }
+        _state.update { it.copy(repeatMode = next) }
+    }
+
+    override fun toggleShuffle() {
+        val enabled = !_state.value.shuffleEnabled
+        controller?.shuffleModeEnabled = enabled
+        _state.update { it.copy(shuffleEnabled = enabled) }
+    }
+
+    override fun jumpToIndex(index: Int) {
+        val q = _state.value.queue
+        if (index !in q.indices) return
+        controller?.seekToDefaultPosition(index)
+        controller?.play()
+        val track = q[index]
+        val usb = usbHelper.negotiateForTrack(track.sampleRate, track.bitDepth)
+        _state.update {
+            it.copy(
+                currentIndex = index,
+                positionMs = 0L,
+                durationMs = track.durationMs,
+                errorMessage = null,
+                signalPath = computeSignalPath(track, usb),
+            )
+        }
+    }
+
+    override fun removeFromQueue(index: Int) {
+        val q = _state.value.queue
+        if (index !in q.indices || q.size <= 1) return
+        controller?.removeMediaItem(index)
+        val mutable = q.toMutableList().also { it.removeAt(index) }
+        val newIndex = when {
+            index < _state.value.currentIndex -> _state.value.currentIndex - 1
+            index == _state.value.currentIndex -> index.coerceAtMost(mutable.lastIndex)
+            else -> _state.value.currentIndex
+        }
+        _state.update { it.copy(queue = mutable, currentIndex = newIndex) }
+    }
+
+    override fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        val q = _state.value.queue
+        if (fromIndex !in q.indices || toIndex !in q.indices || fromIndex == toIndex) return
+        controller?.moveMediaItem(fromIndex, toIndex)
+        val mutable = q.toMutableList()
+        val item = mutable.removeAt(fromIndex)
+        mutable.add(toIndex, item)
+        val cur = _state.value.currentIndex
+        val newIndex = when {
+            cur == fromIndex -> toIndex
+            fromIndex < cur && toIndex >= cur -> cur - 1
+            fromIndex > cur && toIndex <= cur -> cur + 1
+            else -> cur
+        }
+        _state.update { it.copy(queue = mutable, currentIndex = newIndex) }
+    }
+
     override fun stop() {
         controller?.stop()
         _state.update { it.copy(isPlaying = false, isBuffering = false) }

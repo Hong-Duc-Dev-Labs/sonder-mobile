@@ -2,33 +2,54 @@ package dev.sonder.mobile
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
@@ -39,6 +60,7 @@ import dev.sonder.mobile.data.RemoteLibraryRepository
 import dev.sonder.mobile.data.SonderApiClient
 import dev.sonder.mobile.playback.Media3PlaybackBackend
 import dev.sonder.mobile.playback.PlaybackClientHolder
+import dev.sonder.mobile.ui.components.NowPlayingSheet
 import dev.sonder.mobile.ui.screens.AlbumDetailScreen
 import dev.sonder.mobile.ui.screens.ArtistDetailScreen
 import dev.sonder.mobile.ui.screens.HomeScreen
@@ -49,6 +71,7 @@ import dev.sonder.mobile.ui.screens.PlaylistDetailScreen
 import dev.sonder.mobile.ui.screens.SearchScreen
 import dev.sonder.mobile.ui.theme.SonderTheme
 import dev.sonder.mobile.ui.theme.SonderTokens
+import dev.sonder.mobile.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -76,6 +99,7 @@ private sealed interface NavDestination {
 private fun SonderMobileApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val reduced = rememberReducedMotion()
     val pairingStore = remember(context) { PairingStore(context) }
     val pairedConfig by pairingStore.configFlow.collectAsState(initial = null)
 
@@ -104,9 +128,10 @@ private fun SonderMobileApp() {
         )
         client
     }
-    val repository = remember(config.baseUrl, pinnedClient) {
-        RemoteLibraryRepository(SonderApiClient(config.baseUrl, pinnedClient))
+    val apiClient = remember(config.baseUrl, pinnedClient) {
+        SonderApiClient(config.baseUrl, pinnedClient)
     }
+    val repository = remember(apiClient) { RemoteLibraryRepository(apiClient) }
     val playback = remember(context) { Media3PlaybackBackend(context) }
     val playbackState by playback.state.collectAsState()
 
@@ -114,123 +139,219 @@ private fun SonderMobileApp() {
         onDispose { playback.release() }
     }
 
+    // Health probe for graceful PC disconnect/sleep reconnect banner.
+    var serverOffline by remember { mutableStateOf(false) }
+    var retryEpoch by remember { mutableIntStateOf(0) }
+    LaunchedEffect(apiClient, retryEpoch) {
+        serverOffline = runCatching { apiClient.health() }.isFailure
+    }
+
     var destination by remember { mutableStateOf<NavDestination>(NavDestination.Home) }
     var previousRoot by remember { mutableStateOf<NavDestination>(NavDestination.Home) }
+    var nowPlayingOpen by remember { mutableStateOf(false) }
 
-    Scaffold(
-        containerColor = SonderTokens.Canvas,
-        bottomBar = {
-            Column(modifier = Modifier.background(SonderTokens.Canvas)) {
-                MiniPlayerBar(
-                    playback = playbackState,
-                    artUrl = repository.artUrl(playbackState.currentTrack?.artHash),
-                    onTogglePlay = { playback.togglePlayPause() },
-                    onNext = { playback.next() },
-                    onOpenNowPlaying = {},
-                )
-                NavigationBar(containerColor = SonderTokens.GlassTint) {
-                    val itemColors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = SonderTokens.Ink,
-                        selectedTextColor = SonderTokens.Ink,
-                        unselectedIconColor = SonderTokens.Ink3,
-                        unselectedTextColor = SonderTokens.Ink3,
-                        indicatorColor = SonderTokens.SoftActive,
-                    )
-                    NavigationBarItem(
-                        selected = destination == NavDestination.Home,
-                        onClick = {
-                            destination = NavDestination.Home
-                            previousRoot = NavDestination.Home
+    BackHandler(enabled = nowPlayingOpen) {
+        nowPlayingOpen = false
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(SonderTokens.Canvas)) {
+        Scaffold(
+            containerColor = SonderTokens.Canvas,
+            bottomBar = {
+                Column(modifier = Modifier.background(SonderTokens.Canvas)) {
+                    MiniPlayerBar(
+                        playback = playbackState,
+                        artUrl = repository.artUrl(playbackState.currentTrack?.artHash),
+                        onTogglePlay = { playback.togglePlayPause() },
+                        onNext = { playback.next() },
+                        onOpenNowPlaying = {
+                            if (playbackState.currentTrack != null) nowPlayingOpen = true
                         },
-                        icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
-                        label = { Text("Home") },
-                        colors = itemColors,
                     )
-                    NavigationBarItem(
-                        selected = destination == NavDestination.Library ||
-                            destination is NavDestination.Album ||
-                            destination is NavDestination.Artist ||
-                            destination is NavDestination.Playlist,
-                        onClick = {
-                            destination = NavDestination.Library
-                            previousRoot = NavDestination.Library
-                        },
-                        icon = { Icon(Icons.Default.LibraryMusic, contentDescription = "Library") },
-                        label = { Text("Library") },
-                        colors = itemColors,
-                    )
-                    NavigationBarItem(
-                        selected = destination == NavDestination.Search,
-                        onClick = {
-                            destination = NavDestination.Search
-                            previousRoot = NavDestination.Search
-                        },
-                        icon = { Icon(Icons.Default.Search, contentDescription = "Search") },
-                        label = { Text("Search") },
-                        colors = itemColors,
+                    NavigationBar(containerColor = SonderTokens.GlassTint) {
+                        val itemColors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = SonderTokens.Ink,
+                            selectedTextColor = SonderTokens.Ink,
+                            unselectedIconColor = SonderTokens.Ink3,
+                            unselectedTextColor = SonderTokens.Ink3,
+                            indicatorColor = SonderTokens.SoftActive,
+                        )
+                        NavigationBarItem(
+                            selected = destination == NavDestination.Home,
+                            onClick = {
+                                destination = NavDestination.Home
+                                previousRoot = NavDestination.Home
+                            },
+                            icon = {
+                                Icon(
+                                    Icons.Default.Home,
+                                    contentDescription = stringResource(R.string.nav_home),
+                                )
+                            },
+                            label = { Text(stringResource(R.string.nav_home)) },
+                            colors = itemColors,
+                        )
+                        NavigationBarItem(
+                            selected = destination == NavDestination.Library ||
+                                destination is NavDestination.Album ||
+                                destination is NavDestination.Artist ||
+                                destination is NavDestination.Playlist,
+                            onClick = {
+                                destination = NavDestination.Library
+                                previousRoot = NavDestination.Library
+                            },
+                            icon = {
+                                Icon(
+                                    Icons.Default.LibraryMusic,
+                                    contentDescription = stringResource(R.string.nav_library),
+                                )
+                            },
+                            label = { Text(stringResource(R.string.nav_library)) },
+                            colors = itemColors,
+                        )
+                        NavigationBarItem(
+                            selected = destination == NavDestination.Search,
+                            onClick = {
+                                destination = NavDestination.Search
+                                previousRoot = NavDestination.Search
+                            },
+                            icon = {
+                                Icon(
+                                    Icons.Default.Search,
+                                    contentDescription = stringResource(R.string.nav_search),
+                                )
+                            },
+                            label = { Text(stringResource(R.string.nav_search)) },
+                            colors = itemColors,
+                        )
+                    }
+                }
+            },
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                if (serverOffline) {
+                    ReconnectBanner(
+                        serverName = config.serverName,
+                        onRetry = { retryEpoch++ },
                     )
                 }
-            }
-        },
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.TopStart,
-        ) {
-            val playTracks = { tracks: List<dev.sonder.mobile.data.TrackDto>, idx: Int ->
-                playback.playQueue(
-                    tracks = tracks,
-                    startIndex = idx,
-                    streamUrlOf = { repository.streamUrl(it) },
-                    artUrlOf = { repository.artUrl(it) },
-                )
-            }
 
-            when (val dest = destination) {
-                NavDestination.Home -> HomeScreen(
-                    serverName = config.serverName,
-                    repository = repository,
-                    onOpenAlbum = { destination = NavDestination.Album(it) },
-                    onOpenPlaylist = { destination = NavDestination.Playlist(it) },
-                    onPlayTracks = playTracks,
-                    onDisconnect = {
-                        playback.stop()
-                        scope.launch { pairingStore.clear() }
-                    },
-                )
-                NavDestination.Library -> LibraryHubScreen(
-                    repository = repository,
-                    onOpenAlbum = { destination = NavDestination.Album(it) },
-                    onOpenArtist = { destination = NavDestination.Artist(it) },
-                    onOpenPlaylist = { destination = NavDestination.Playlist(it) },
-                    onPlayTracks = playTracks,
-                )
-                NavDestination.Search -> SearchScreen(
-                    repository = repository,
-                    onPlayTracks = playTracks,
-                )
-                is NavDestination.Album -> AlbumDetailScreen(
-                    albumId = dest.id,
-                    repository = repository,
-                    onBack = { destination = previousRoot },
-                    onPlayTracks = playTracks,
-                )
-                is NavDestination.Artist -> ArtistDetailScreen(
-                    artistId = dest.id,
-                    repository = repository,
-                    onBack = { destination = previousRoot },
-                    onOpenAlbum = { destination = NavDestination.Album(it) },
-                    onPlayTracks = playTracks,
-                )
-                is NavDestination.Playlist -> PlaylistDetailScreen(
-                    playlistId = dest.id,
-                    repository = repository,
-                    onBack = { destination = previousRoot },
-                    onPlayTracks = playTracks,
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.TopStart,
+                ) {
+                    val playTracks = { tracks: List<dev.sonder.mobile.data.TrackDto>, idx: Int ->
+                        playback.playQueue(
+                            tracks = tracks,
+                            startIndex = idx,
+                            streamUrlOf = { repository.streamUrl(it) },
+                            artUrlOf = { repository.artUrl(it) },
+                        )
+                    }
+
+                    when (val dest = destination) {
+                        NavDestination.Home -> HomeScreen(
+                            serverName = config.serverName,
+                            repository = repository,
+                            onOpenAlbum = { destination = NavDestination.Album(it) },
+                            onOpenPlaylist = { destination = NavDestination.Playlist(it) },
+                            onPlayTracks = playTracks,
+                            onDisconnect = {
+                                playback.stop()
+                                scope.launch { pairingStore.clear() }
+                            },
+                        )
+                        NavDestination.Library -> LibraryHubScreen(
+                            repository = repository,
+                            onOpenAlbum = { destination = NavDestination.Album(it) },
+                            onOpenArtist = { destination = NavDestination.Artist(it) },
+                            onOpenPlaylist = { destination = NavDestination.Playlist(it) },
+                            onPlayTracks = playTracks,
+                        )
+                        NavDestination.Search -> SearchScreen(
+                            repository = repository,
+                            onPlayTracks = playTracks,
+                        )
+                        is NavDestination.Album -> AlbumDetailScreen(
+                            albumId = dest.id,
+                            repository = repository,
+                            onBack = { destination = previousRoot },
+                            onPlayTracks = playTracks,
+                        )
+                        is NavDestination.Artist -> ArtistDetailScreen(
+                            artistId = dest.id,
+                            repository = repository,
+                            onBack = { destination = previousRoot },
+                            onOpenAlbum = { destination = NavDestination.Album(it) },
+                            onPlayTracks = playTracks,
+                        )
+                        is NavDestination.Playlist -> PlaylistDetailScreen(
+                            playlistId = dest.id,
+                            repository = repository,
+                            onBack = { destination = previousRoot },
+                            onPlayTracks = playTracks,
+                        )
+                    }
+                }
             }
+        }
+
+        // DiscFlight-inspired spring transition (zeta = 0.58, omega = 10 rad/s) into NowPlayingSheet.
+        val slideSpec = if (reduced) {
+            snap<IntOffset>()
+        } else {
+            spring(
+                dampingRatio = SonderTokens.SpringDampingRatio,
+                stiffness = SonderTokens.SpringStiffness,
+            )
+        }
+        val fadeSpec = if (reduced) snap<Float>() else spring(stiffness = SonderTokens.SpringStiffness)
+
+        AnimatedVisibility(
+            visible = nowPlayingOpen && playbackState.currentTrack != null,
+            enter = slideInVertically(animationSpec = slideSpec) { it } + fadeIn(fadeSpec),
+            exit = slideOutVertically(animationSpec = slideSpec) { it } + fadeOut(fadeSpec),
+        ) {
+            NowPlayingSheet(
+                playback = playbackState,
+                repository = repository,
+                backend = playback,
+                onDismiss = { nowPlayingOpen = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReconnectBanner(
+    serverName: String,
+    onRetry: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(SonderTokens.Soft)
+            .border(1.dp, SonderTokens.Warn.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = stringResource(R.string.reconnect_banner, serverName),
+            style = MaterialTheme.typography.bodySmall,
+            color = SonderTokens.Warn,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onRetry) {
+            Text(stringResource(R.string.action_retry), color = SonderTokens.Ink)
         }
     }
 }

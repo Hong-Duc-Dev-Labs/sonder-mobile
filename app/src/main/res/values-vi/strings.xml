@@ -1,0 +1,38 @@
+<resources>
+    <string name="app_name">Sonder</string>
+    <string name="nav_home">Trang chủ</string>
+    <string name="nav_library">Thư viện</string>
+    <string name="nav_search">Tìm kiếm</string>
+
+    <string name="now_playing_title">Đang phát</string>
+    <string name="now_playing_close">Thu gọn màn hình đang phát</string>
+    <string name="now_playing_toggle_cover">Chuyển đổi đĩa than hoặc ảnh bìa</string>
+
+    <string name="control_play">Phát</string>
+    <string name="control_pause">Tạm dừng</string>
+    <string name="control_next">Bài tiếp theo</string>
+    <string name="control_previous">Bài trước</string>
+    <string name="control_shuffle">Phát ngẫu nhiên</string>
+    <string name="control_repeat">Chế độ lặp lại</string>
+
+    <string name="favorite_marked">Đã yêu thích trên máy tính (chỉ đọc)</string>
+    <string name="favorite_unmarked">Chưa yêu thích (chỉ đọc)</string>
+    <string name="dsd_unsupported_badge">DSD · Hỗ trợ ở v2</string>
+
+    <string name="action_lyrics">Lời bài hát</string>
+    <string name="action_queue">Hàng đợi</string>
+    <string name="action_retry">Thử lại</string>
+
+    <string name="lyrics_not_available">Không có lời bài hát cho bài này.</string>
+    <string name="lyrics_instrumental">Nhạc không lời</string>
+    <string name="lyrics_source">Nguồn: %1$s</string>
+
+    <string name="signal_path_title">Đường dẫn tín hiệu</string>
+
+    <string name="queue_title">Hàng đợi (%1$d)</string>
+    <string name="queue_move_up">Di chuyển lên</string>
+    <string name="queue_move_down">Di chuyển xuống</string>
+    <string name="queue_remove">Xoá khỏi hàng đợi</string>
+
+    <string name="reconnect_banner">Không thể kết nối tới %1$s. Kiểm tra Sonder Desktop đang mở trên mạng LAN.</string>
+</resources>
