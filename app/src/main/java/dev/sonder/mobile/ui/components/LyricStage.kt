@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,13 +24,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sonder.mobile.R
 import dev.sonder.mobile.data.LibraryRepository
 import dev.sonder.mobile.data.LyricsDto
-import dev.sonder.mobile.ui.theme.SonderTokens
 import dev.sonder.mobile.ui.theme.rememberReducedMotion
 
 /**
@@ -75,38 +79,41 @@ fun LyricStage(
         }
     }
 
+    val seekLabel = stringResource(R.string.lyrics_seek_action)
+    val activeLineState = stringResource(R.string.lyrics_active_line)
+
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
-            loading -> CircularProgressIndicator(color = SonderTokens.Ink)
+            loading -> CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             data == null -> Text(
                 text = stringResource(R.string.lyrics_not_available),
                 style = MaterialTheme.typography.bodyMedium,
-                color = SonderTokens.Ink3,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             data.instrumental -> Text(
                 text = stringResource(R.string.lyrics_instrumental),
                 style = MaterialTheme.typography.titleMedium,
-                color = SonderTokens.Ink2,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             data.lines.isEmpty() -> Text(
                 text = stringResource(R.string.lyrics_not_available),
                 style = MaterialTheme.typography.bodyMedium,
-                color = SonderTokens.Ink3,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             else -> Column(modifier = Modifier.fillMaxSize()) {
                 LazyColumn(
                     state = listState,
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.weight(1f),
                 ) {
                     itemsIndexed(data.lines) { idx, line ->
                         val isActive = idx == activeIndex
                         val color = when {
-                            !data.synced -> SonderTokens.Ink
-                            isActive -> SonderTokens.Ink
-                            idx < activeIndex -> SonderTokens.Ink3
-                            else -> SonderTokens.Ink2.copy(alpha = 0.72f)
+                            !data.synced -> MaterialTheme.colorScheme.onSurface
+                            isActive -> MaterialTheme.colorScheme.onSurface
+                            idx < activeIndex -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f)
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
                         }
                         Text(
                             text = line.text.ifBlank { "···" },
@@ -120,19 +127,25 @@ fun LyricStage(
                                 .fillMaxWidth()
                                 .let { m ->
                                     if (data.synced) {
-                                        m.clickable { onSeekTo(line.startMs) }
+                                        m.minimumInteractiveComponentSize()
+                                            .clickable { onSeekTo(line.startMs) }
+                                            .semantics {
+                                                selected = isActive
+                                                if (isActive) stateDescription = activeLineState
+                                                onClick(label = seekLabel, action = null)
+                                            }
                                     } else {
                                         m
                                     }
                                 }
-                                .padding(vertical = 2.dp),
+                                .padding(vertical = 6.dp),
                         )
                     }
                 }
                 Text(
                     text = stringResource(R.string.lyrics_source, data.source),
                     style = MaterialTheme.typography.labelSmall,
-                    color = SonderTokens.Ink3,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
                         .padding(bottom = 8.dp),

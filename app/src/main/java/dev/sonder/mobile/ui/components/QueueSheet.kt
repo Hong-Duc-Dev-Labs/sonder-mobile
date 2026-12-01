@@ -1,9 +1,8 @@
 package dev.sonder.mobile.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,15 +12,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -32,14 +31,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.sonder.mobile.R
 import dev.sonder.mobile.data.TrackDto
-import dev.sonder.mobile.ui.theme.SonderTokens
 
 /**
  * Upcoming queue modal sheet with tap-to-jump, reorder up/down, and remove controls.
@@ -58,51 +57,51 @@ fun QueueSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = SonderTokens.Ink3) },
+        dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.onSurfaceVariant) },
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 520.dp)
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .heightIn(max = 520.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 text = stringResource(R.string.queue_title, queue.size),
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 4.dp),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 20.dp),
             )
-            LazyColumn(
-                contentPadding = PaddingValues(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                itemsIndexed(queue, key = { idx, t -> "${t.id}-$idx" }) { idx, track ->
-                    val isCurrent = idx == currentIndex
-                    Card(
-                        onClick = { onJump(idx) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.medium,
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (isCurrent) {
-                                MaterialTheme.colorScheme.surfaceContainerHighest
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                        ),
-                        border = BorderStroke(
-                            1.dp,
-                            if (isCurrent) SonderTokens.Ok.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
-                        ),
-                    ) {
+            if (queue.isEmpty()) {
+                SonderEmptyState(
+                    icon = Icons.AutoMirrored.Filled.QueueMusic,
+                    title = stringResource(R.string.action_queue),
+                    description = stringResource(R.string.queue_empty),
+                )
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(bottom = 28.dp),
+                ) {
+                    itemsIndexed(queue, key = { idx, t -> "${t.id}-$idx" }) { idx, track ->
+                        val isCurrent = idx == currentIndex
+                        val rowBg = if (isCurrent) {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        } else {
+                            Color.Transparent
+                        }
                         ListItem(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(rowBg)
+                                .clickable { onJump(idx) }
+                                .semantics { selected = isCurrent },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             leadingContent = if (isCurrent) {
                                 {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(SonderTokens.Ok),
+                                    Icon(
+                                        imageVector = Icons.Default.GraphicEq,
+                                        contentDescription = stringResource(R.string.queue_now_playing),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
                             } else {
@@ -112,6 +111,11 @@ fun QueueSheet(
                                 Text(
                                     text = track.title,
                                     style = MaterialTheme.typography.bodyMedium,
+                                    color = if (isCurrent) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -120,6 +124,7 @@ fun QueueSheet(
                                 Text(
                                     text = track.artist ?: track.album,
                                     style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -131,7 +136,7 @@ fun QueueSheet(
                                             Icon(
                                                 Icons.Default.KeyboardArrowUp,
                                                 contentDescription = stringResource(R.string.queue_move_up),
-                                                tint = SonderTokens.Ink2,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
                                     }
@@ -140,7 +145,7 @@ fun QueueSheet(
                                             Icon(
                                                 Icons.Default.KeyboardArrowDown,
                                                 contentDescription = stringResource(R.string.queue_move_down),
-                                                tint = SonderTokens.Ink2,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
                                     }
@@ -149,13 +154,19 @@ fun QueueSheet(
                                             Icon(
                                                 Icons.Default.Close,
                                                 contentDescription = stringResource(R.string.queue_remove),
-                                                tint = SonderTokens.Ink3,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
                                     }
                                 }
                             },
                         )
+                        if (idx < queue.lastIndex) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
                     }
                 }
             }

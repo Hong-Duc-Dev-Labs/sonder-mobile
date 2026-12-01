@@ -7,6 +7,10 @@
     <string name="now_playing_title">Now Playing</string>
     <string name="now_playing_close">Minimize Now Playing</string>
     <string name="now_playing_toggle_cover">Toggle Vinyl or Cover view</string>
+    <string name="now_playing_mode_vinyl">Vinyl turntable view</string>
+    <string name="now_playing_mode_cover">Album cover view</string>
+    <string name="turntable_description">Vinyl turntable for %1$s</string>
+    <string name="turntable_seek_hint">Drag tonearm to seek</string>
 
     <string name="control_play">Play</string>
     <string name="control_pause">Pause</string>
@@ -14,25 +18,114 @@
     <string name="control_previous">Previous track</string>
     <string name="control_shuffle">Shuffle</string>
     <string name="control_repeat">Repeat mode</string>
+    <string name="control_play_all">Play all</string>
+    <string name="toggle_state_on">On</string>
+    <string name="toggle_state_off">Off</string>
+    <string name="repeat_off">Repeat off</string>
+    <string name="repeat_all">Repeat all</string>
+    <string name="repeat_one">Repeat one</string>
 
     <string name="favorite_marked">Favorited on Desktop (read-only)</string>
     <string name="favorite_unmarked">Not favorited (read-only)</string>
     <string name="dsd_unsupported_badge">DSD · Coming in v2</string>
+    <string name="dsd_short_badge">DSD (v2)</string>
+    <string name="status_bit_perfect">Bit-perfect output</string>
+    <string name="status_lossless">Lossless stream</string>
+    <string name="status_non_bit_perfect">OS mixer or non-bit-perfect</string>
 
     <string name="action_lyrics">Lyrics</string>
     <string name="action_queue">Queue</string>
     <string name="action_retry">Retry</string>
+    <string name="action_back">Back</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="action_disconnect">Disconnect</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_select">Select</string>
+    <string name="action_clear_search">Clear search</string>
+
+    <string name="disconnect_dialog_title">Disconnect from %1$s?</string>
+    <string name="disconnect_dialog_body">Playback will stop and you will need to pair again to reconnect.</string>
 
     <string name="lyrics_not_available">No lyrics available for this track.</string>
     <string name="lyrics_instrumental">Instrumental track</string>
     <string name="lyrics_source">Source: %1$s</string>
+    <string name="lyrics_seek_action">Seek to line</string>
+    <string name="lyrics_active_line">Current line</string>
 
     <string name="signal_path_title">Signal Path</string>
+    <string name="signal_path_lossless">Lossless stage</string>
+    <string name="signal_path_converted">Modified or OS mixed</string>
 
     <string name="queue_title">Queue (%1$d)</string>
+    <string name="queue_empty">The playback queue is empty.</string>
+    <string name="queue_now_playing">Now playing</string>
     <string name="queue_move_up">Move up</string>
     <string name="queue_move_down">Move down</string>
     <string name="queue_remove">Remove from queue</string>
 
     <string name="reconnect_banner">Cannot reach %1$s. Check that Sonder Desktop is awake on LAN.</string>
+    <string name="connected_to_server">Connected to %1$s</string>
+    <string name="mini_player_open">Open Now Playing for %1$s</string>
+
+    <string name="greeting_morning">Good morning</string>
+    <string name="greeting_afternoon">Good afternoon</string>
+    <string name="greeting_evening">Good evening</string>
+    <string name="greeting_night">Late night listening</string>
+
+    <string name="section_recently_played">Recently Played</string>
+    <string name="section_recently_added">Recently Added</string>
+    <string name="section_favorites">Favorites</string>
+    <string name="section_playlists">Playlists</string>
+    <string name="unknown_artist">Unknown Artist</string>
+    <plurals name="track_count">
+        <item quantity="one">%1$d track</item>
+        <item quantity="other">%1$d tracks</item>
+    </plurals>
+    <plurals name="album_count">
+        <item quantity="one">%1$d album</item>
+        <item quantity="other">%1$d albums</item>
+    </plurals>
+
+    <string name="tab_albums">Albums</string>
+    <string name="tab_artists">Artists</string>
+    <string name="tab_songs">Songs</string>
+    <string name="tab_playlists">Playlists</string>
+    <string name="tab_favorites">Favorites</string>
+
+    <string name="detail_album_fallback">Album</string>
+    <string name="detail_artist_fallback">Artist</string>
+    <string name="detail_playlist_fallback">Playlist</string>
+    <string name="detail_tracks_heading">Tracks</string>
+
+    <string name="search_placeholder">Tracks, albums, artists</string>
+    <string name="search_idle_title">Search your library</string>
+    <string name="search_idle_body">Find tracks, albums, and artists hosted on your Sonder Desktop server.</string>
+    <string name="search_empty_title">No matching tracks</string>
+    <string name="search_empty_body">No results found for “%1$s”. Try a different title, album, or artist.</string>
+
+    <string name="state_loading">Loading library…</string>
+    <string name="state_error_title">Unable to load content</string>
+    <string name="home_empty_title">Your library is empty</string>
+    <string name="home_empty_body">Add music folders in Sonder Desktop, then pull down or refresh to sync.</string>
+    <string name="library_empty_albums">No albums found in this library.</string>
+    <string name="library_empty_artists">No artists found in this library.</string>
+    <string name="library_empty_songs">No tracks found in this library.</string>
+    <string name="library_empty_playlists">No playlists yet on Sonder Desktop.</string>
+    <string name="library_empty_favorites">No favorite tracks yet. Mark favorites on Sonder Desktop.</string>
+
+    <string name="pair_subtitle">Pair with Sonder Desktop over encrypted LAN HTTPS to stream your lossless library.</string>
+    <string name="pair_scan_qr">Scan Pairing QR Code</string>
+    <string name="pair_lan_discovery_title">Discovered on LAN (mDNS)</string>
+    <string name="pair_lan_scanning">Scanning your local network for Sonder Desktop servers…</string>
+    <string name="pair_manual_title">Manual Pairing</string>
+    <string name="pair_host_label">Host IP</string>
+    <string name="pair_port_label">Port</string>
+    <string name="pair_code_label">One-Time Pairing Code</string>
+    <string name="pair_fingerprint_label">TLS SHA-256 Fingerprint (64 hex)</string>
+    <string name="pair_device_name_label">Device Name</string>
+    <string name="pair_submit">Pair &amp; Connect</string>
+    <string name="pair_qr_hint">Point camera at Sonder Desktop QR</string>
+    <string name="pair_error_camera">Camera permission is required to scan QR codes.</string>
+    <string name="pair_error_host_port">Enter a valid host IP and port (1024–65535).</string>
+    <string name="pair_error_code_fingerprint">Enter the pairing code and full 64-character SHA-256 fingerprint.</string>
 </resources>

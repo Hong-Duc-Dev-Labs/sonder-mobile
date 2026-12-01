@@ -1,70 +1,80 @@
 package dev.sonder.mobile.ui.screens
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
+import androidx.annotation.StringRes
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DockedSearchBar
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SearchBarDefaults
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.sonder.mobile.R
 import dev.sonder.mobile.data.AlbumDetailDto
 import dev.sonder.mobile.data.AlbumDto
 import dev.sonder.mobile.data.ArtistDetailDto
@@ -73,18 +83,21 @@ import dev.sonder.mobile.data.LibraryRepository
 import dev.sonder.mobile.data.PlaylistDetailDto
 import dev.sonder.mobile.data.PlaylistDto
 import dev.sonder.mobile.data.TrackDto
-import dev.sonder.mobile.playback.formatRate
+import dev.sonder.mobile.ui.components.SonderEmptyState
+import dev.sonder.mobile.ui.components.SonderErrorState
+import dev.sonder.mobile.ui.components.SonderGroupedListContainer
+import dev.sonder.mobile.ui.components.SonderLoadingState
+import dev.sonder.mobile.ui.components.TrackFormatBadge
 import dev.sonder.mobile.ui.theme.SonderFiguresStyle
-import dev.sonder.mobile.ui.theme.SonderTokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-enum class LibraryTab(val label: String) {
-    Albums("Albums"),
-    Artists("Artists"),
-    Songs("Songs"),
-    Playlists("Playlists"),
-    Favorites("Favorites"),
+enum class LibraryTab(@StringRes val labelRes: Int) {
+    Albums(R.string.tab_albums),
+    Artists(R.string.tab_artists),
+    Songs(R.string.tab_songs),
+    Playlists(R.string.tab_playlists),
+    Favorites(R.string.tab_favorites),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -97,57 +110,88 @@ fun LibraryHubScreen(
     onPlayTracks: (List<TrackDto>, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var activeTab by remember { mutableStateOf(LibraryTab.Albums) }
+    var activeTab by rememberSaveable { mutableStateOf(LibraryTab.Albums) }
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
-    Column(
-        modifier = modifier.fillMaxSize(),
-    ) {
-        Text(
-            text = "Library",
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 12.dp),
+    Column(modifier = modifier.fillMaxSize()) {
+        TopAppBar(
+            title = {
+                Text(
+                    text = stringResource(R.string.nav_library),
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+            },
+            scrollBehavior = scrollBehavior,
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = Color.Transparent,
+                scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f),
+                titleContentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+            windowInsets = WindowInsets(0),
         )
-        SingleChoiceSegmentedButtonRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 4.dp),
-        ) {
-            val count = LibraryTab.entries.size
-            LibraryTab.entries.forEachIndexed { index, tab ->
-                SegmentedButton(
-                    selected = tab == activeTab,
-                    onClick = { activeTab = tab },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = count),
-                    icon = {},
-                    colors = SegmentedButtonDefaults.colors(
-                        activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        activeContentColor = SonderTokens.Ink,
-                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        inactiveContentColor = SonderTokens.Ink2,
-                        activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                        inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    ),
+
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val isWide = maxWidth >= 600.dp
+            if (isWide) {
+                PrimaryTabRow(
+                    selectedTabIndex = activeTab.ordinal,
+                    containerColor = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
                 ) {
-                    Text(
-                        text = tab.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    LibraryTabRowContent(activeTab = activeTab, onSelect = { activeTab = it })
+                }
+            } else {
+                PrimaryScrollableTabRow(
+                    selectedTabIndex = activeTab.ordinal,
+                    edgePadding = 12.dp,
+                    containerColor = Color.Transparent,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
+                ) {
+                    LibraryTabRowContent(activeTab = activeTab, onSelect = { activeTab = it })
                 }
             }
         }
 
-        Spacer(Modifier.height(8.dp))
-
-        when (activeTab) {
-            LibraryTab.Albums -> PaginatedAlbumsGrid(repository, onOpenAlbum)
-            LibraryTab.Artists -> ArtistsList(repository, onOpenArtist)
-            LibraryTab.Songs -> PaginatedSongsList(repository, onPlayTracks)
-            LibraryTab.Playlists -> PlaylistsList(repository, onOpenPlaylist)
-            LibraryTab.Favorites -> FavoritesList(repository, onPlayTracks)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
+        ) {
+            when (activeTab) {
+                LibraryTab.Albums -> PaginatedAlbumsGrid(repository, onOpenAlbum)
+                LibraryTab.Artists -> ArtistsList(repository, onOpenArtist)
+                LibraryTab.Songs -> PaginatedSongsList(repository, onPlayTracks)
+                LibraryTab.Playlists -> PlaylistsList(repository, onOpenPlaylist)
+                LibraryTab.Favorites -> FavoritesList(repository, onPlayTracks)
+            }
         }
+    }
+}
+
+@Composable
+private fun LibraryTabRowContent(
+    activeTab: LibraryTab,
+    onSelect: (LibraryTab) -> Unit,
+) {
+    LibraryTab.entries.forEach { tab ->
+        val selected = tab == activeTab
+        Tab(
+            selected = selected,
+            onClick = { onSelect(tab) },
+            selectedContentColor = MaterialTheme.colorScheme.primary,
+            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = {
+                Text(
+                    text = stringResource(tab.labelRes),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+        )
     }
 }
 
@@ -160,30 +204,42 @@ private fun PaginatedAlbumsGrid(
     val scope = rememberCoroutineScope()
     var albums by remember { mutableStateOf<List<AlbumDto>>(emptyList()) }
     var total by remember { mutableIntStateOf(Int.MAX_VALUE) }
-    var loading by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
+    var loadingMore by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
 
     fun loadNextPage() {
-        if (loading || albums.size >= total) return
-        loading = true
+        if (loadingMore || albums.size >= total) return
+        loadingMore = true
         scope.launch {
             runCatching { repository.albums(limit = 50, offset = albums.size) }
                 .onSuccess { page ->
                     albums = albums + page.items
                     total = page.total
+                    error = null
+                }
+                .onFailure { err ->
+                    if (albums.isEmpty()) error = err.message ?: "Unable to load albums"
                 }
             loading = false
+            loadingMore = false
         }
     }
 
     fun refresh() {
         scope.launch {
             refreshing = true
+            error = null
             runCatching { repository.albums(limit = 50, offset = 0) }
                 .onSuccess { page ->
                     albums = page.items
                     total = page.total
                 }
+                .onFailure { err ->
+                    if (albums.isEmpty()) error = err.message ?: "Unable to load albums"
+                }
+            loading = false
             refreshing = false
         }
     }
@@ -191,6 +247,8 @@ private fun PaginatedAlbumsGrid(
     LaunchedEffect(repository) {
         albums = emptyList()
         total = Int.MAX_VALUE
+        loading = true
+        error = null
         loadNextPage()
     }
 
@@ -199,45 +257,70 @@ private fun PaginatedAlbumsGrid(
         onRefresh = ::refresh,
         modifier = Modifier.fillMaxSize(),
     ) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            itemsIndexed(albums, key = { _, a -> a.id }) { idx, album ->
-                if (idx >= albums.size - 6 && albums.size < total) {
-                    LaunchedEffect(albums.size) { loadNextPage() }
+        when {
+            loading && albums.isEmpty() -> SonderLoadingState()
+            error != null && albums.isEmpty() -> SonderErrorState(
+                message = error.orEmpty(),
+                onRetry = {
+                    loading = true
+                    error = null
+                    loadNextPage()
+                },
+            )
+            albums.isEmpty() -> SonderEmptyState(
+                icon = Icons.Default.Album,
+                title = stringResource(R.string.tab_albums),
+                description = stringResource(R.string.library_empty_albums),
+                actionLabel = stringResource(R.string.action_refresh),
+                onAction = ::refresh,
+            )
+            else -> LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 156.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                itemsIndexed(albums, key = { _, a -> a.id }) { idx, album ->
+                    if (idx >= albums.size - 6 && albums.size < total) {
+                        LaunchedEffect(albums.size) { loadNextPage() }
+                    }
+                    ElevatedCard(
+                        onClick = { onOpenAlbum(album.id) },
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.elevatedCardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+                    ) {
+                        Column(modifier = Modifier.padding(8.dp)) {
+                            CoverArtBox(
+                                artUrl = repository.artUrl(album.artHash),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1f),
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = album.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = album.artist ?: stringResource(R.string.unknown_artist),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
-                ElevatedCard(
-                    onClick = { onOpenAlbum(album.id) },
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.elevatedCardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ),
-                    elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
-                ) {
-                    Column(modifier = Modifier.padding(8.dp)) {
-                        CoverArtBox(
-                            artUrl = repository.artUrl(album.artHash),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(1f),
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = album.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = album.artist ?: "Unknown Artist",
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                if (loadingMore) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        SonderLoadingState()
                     }
                 }
             }
@@ -254,30 +337,42 @@ private fun PaginatedSongsList(
     val scope = rememberCoroutineScope()
     var tracks by remember { mutableStateOf<List<TrackDto>>(emptyList()) }
     var total by remember { mutableIntStateOf(Int.MAX_VALUE) }
-    var loading by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
+    var loadingMore by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
 
     fun loadNextPage() {
-        if (loading || tracks.size >= total) return
-        loading = true
+        if (loadingMore || tracks.size >= total) return
+        loadingMore = true
         scope.launch {
             runCatching { repository.tracks(limit = 100, offset = tracks.size) }
                 .onSuccess { page ->
                     tracks = tracks + page.items
                     total = page.total
+                    error = null
+                }
+                .onFailure { err ->
+                    if (tracks.isEmpty()) error = err.message ?: "Unable to load tracks"
                 }
             loading = false
+            loadingMore = false
         }
     }
 
     fun refresh() {
         scope.launch {
             refreshing = true
+            error = null
             runCatching { repository.tracks(limit = 100, offset = 0) }
                 .onSuccess { page ->
                     tracks = page.items
                     total = page.total
                 }
+                .onFailure { err ->
+                    if (tracks.isEmpty()) error = err.message ?: "Unable to load tracks"
+                }
+            loading = false
             refreshing = false
         }
     }
@@ -285,6 +380,8 @@ private fun PaginatedSongsList(
     LaunchedEffect(repository) {
         tracks = emptyList()
         total = Int.MAX_VALUE
+        loading = true
+        error = null
         loadNextPage()
     }
 
@@ -293,20 +390,48 @@ private fun PaginatedSongsList(
         onRefresh = ::refresh,
         modifier = Modifier.fillMaxSize(),
     ) {
-        LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            itemsIndexed(tracks, key = { _, t -> t.id }) { idx, track ->
-                if (idx >= tracks.size - 12 && tracks.size < total) {
-                    LaunchedEffect(tracks.size) { loadNextPage() }
+        when {
+            loading && tracks.isEmpty() -> SonderLoadingState()
+            error != null && tracks.isEmpty() -> SonderErrorState(
+                message = error.orEmpty(),
+                onRetry = {
+                    loading = true
+                    error = null
+                    loadNextPage()
+                },
+            )
+            tracks.isEmpty() -> SonderEmptyState(
+                icon = Icons.Default.MusicNote,
+                title = stringResource(R.string.tab_songs),
+                description = stringResource(R.string.library_empty_songs),
+                actionLabel = stringResource(R.string.action_refresh),
+                onAction = ::refresh,
+            )
+            else -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                LazyColumn(
+                    contentPadding = PaddingValues(top = 6.dp, bottom = 120.dp),
+                    modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
+                ) {
+                    itemsIndexed(tracks, key = { _, t -> t.id }) { idx, track ->
+                        if (idx >= tracks.size - 12 && tracks.size < total) {
+                            LaunchedEffect(tracks.size) { loadNextPage() }
+                        }
+                        TrackListRow(
+                            track = track,
+                            artUrl = repository.artUrl(track.artHash),
+                            onClick = { onPlayTracks(tracks, idx) },
+                        )
+                        if (idx < tracks.lastIndex) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
+                    }
+                    if (loadingMore) {
+                        item { SonderLoadingState() }
+                    }
                 }
-                TrackListRow(
-                    track = track,
-                    artUrl = repository.artUrl(track.artHash),
-                    onClick = { onPlayTracks(tracks, idx) },
-                )
             }
         }
     }
@@ -320,56 +445,80 @@ private fun ArtistsList(
 ) {
     val scope = rememberCoroutineScope()
     var artists by remember { mutableStateOf<List<ArtistDto>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(repository) {
-        artists = runCatching { repository.artists() }.getOrDefault(emptyList())
+    suspend fun load(isRefresh: Boolean) {
+        if (isRefresh) refreshing = true else loading = true
+        error = null
+        runCatching { repository.artists() }
+            .onSuccess { artists = it }
+            .onFailure { err ->
+                if (artists.isEmpty()) error = err.message ?: "Unable to load artists"
+            }
+        loading = false
+        refreshing = false
     }
+
+    LaunchedEffect(repository) { load(isRefresh = false) }
 
     PullToRefreshBox(
         isRefreshing = refreshing,
-        onRefresh = {
-            scope.launch {
-                refreshing = true
-                artists = runCatching { repository.artists() }.getOrDefault(artists)
-                refreshing = false
-            }
-        },
+        onRefresh = { scope.launch { load(isRefresh = true) } },
         modifier = Modifier.fillMaxSize(),
     ) {
-        LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            items(artists, key = { it.id }) { artist ->
-                Card(
-                    onClick = { onOpenArtist(artist.id) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        when {
+            loading && artists.isEmpty() -> SonderLoadingState()
+            error != null && artists.isEmpty() -> SonderErrorState(
+                message = error.orEmpty(),
+                onRetry = { scope.launch { load(isRefresh = false) } },
+            )
+            artists.isEmpty() -> SonderEmptyState(
+                icon = Icons.Default.Person,
+                title = stringResource(R.string.tab_artists),
+                description = stringResource(R.string.library_empty_artists),
+                actionLabel = stringResource(R.string.action_refresh),
+                onAction = { scope.launch { load(isRefresh = true) } },
+            )
+            else -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                LazyColumn(
+                    contentPadding = PaddingValues(top = 6.dp, bottom = 120.dp),
+                    modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
                 ) {
-                    ListItem(
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        leadingContent = {
-                            CoverArtBox(
-                                artUrl = repository.artUrl(artist.artHash),
-                                modifier = Modifier.size(44.dp),
+                    itemsIndexed(artists, key = { _, a -> a.id }) { idx, artist ->
+                        ListItem(
+                            modifier = Modifier.clickable { onOpenArtist(artist.id) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = {
+                                CoverArtBox(
+                                    artUrl = repository.artUrl(artist.artHash),
+                                    modifier = Modifier.size(44.dp),
+                                )
+                            },
+                            headlineContent = {
+                                Text(
+                                    text = artist.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            supportingContent = {
+                                Text(
+                                    text = "${pluralStringResource(R.plurals.album_count, artist.albumCount, artist.albumCount)} · ${pluralStringResource(R.plurals.track_count, artist.trackCount, artist.trackCount)}",
+                                    style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                        )
+                        if (idx < artists.lastIndex) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp),
                             )
-                        },
-                        headlineContent = {
-                            Text(artist.name, style = MaterialTheme.typography.bodyMedium)
-                        },
-                        supportingContent = {
-                            Text(
-                                text = "${artist.albumCount} albums · ${artist.trackCount} tracks",
-                                style = SonderFiguresStyle.copy(color = SonderTokens.Ink2),
-                            )
-                        },
-                    )
+                        }
+                    }
                 }
             }
         }
@@ -384,50 +533,81 @@ private fun PlaylistsList(
 ) {
     val scope = rememberCoroutineScope()
     var playlists by remember { mutableStateOf<List<PlaylistDto>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(repository) {
-        playlists = runCatching { repository.playlists() }.getOrDefault(emptyList())
+    suspend fun load(isRefresh: Boolean) {
+        if (isRefresh) refreshing = true else loading = true
+        error = null
+        runCatching { repository.playlists() }
+            .onSuccess { playlists = it }
+            .onFailure { err ->
+                if (playlists.isEmpty()) error = err.message ?: "Unable to load playlists"
+            }
+        loading = false
+        refreshing = false
     }
+
+    LaunchedEffect(repository) { load(isRefresh = false) }
 
     PullToRefreshBox(
         isRefreshing = refreshing,
-        onRefresh = {
-            scope.launch {
-                refreshing = true
-                playlists = runCatching { repository.playlists() }.getOrDefault(playlists)
-                refreshing = false
-            }
-        },
+        onRefresh = { scope.launch { load(isRefresh = true) } },
         modifier = Modifier.fillMaxSize(),
     ) {
-        LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            items(playlists, key = { it.id }) { pl ->
-                Card(
-                    onClick = { onOpenPlaylist(pl.id) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        when {
+            loading && playlists.isEmpty() -> SonderLoadingState()
+            error != null && playlists.isEmpty() -> SonderErrorState(
+                message = error.orEmpty(),
+                onRetry = { scope.launch { load(isRefresh = false) } },
+            )
+            playlists.isEmpty() -> SonderEmptyState(
+                icon = Icons.AutoMirrored.Filled.QueueMusic,
+                title = stringResource(R.string.tab_playlists),
+                description = stringResource(R.string.library_empty_playlists),
+                actionLabel = stringResource(R.string.action_refresh),
+                onAction = { scope.launch { load(isRefresh = true) } },
+            )
+            else -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                LazyColumn(
+                    contentPadding = PaddingValues(top = 6.dp, bottom = 120.dp),
+                    modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
                 ) {
-                    ListItem(
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        headlineContent = {
-                            Text(pl.name, style = MaterialTheme.typography.bodyMedium)
-                        },
-                        trailingContent = {
-                            Text(
-                                text = "${pl.itemCount} tracks",
-                                style = SonderFiguresStyle.copy(color = SonderTokens.Ink2),
+                    itemsIndexed(playlists, key = { _, pl -> pl.id }) { idx, pl ->
+                        ListItem(
+                            modifier = Modifier.clickable { onOpenPlaylist(pl.id) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                            headlineContent = {
+                                Text(
+                                    text = pl.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            trailingContent = {
+                                Text(
+                                    text = pluralStringResource(R.plurals.track_count, pl.itemCount, pl.itemCount),
+                                    style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                        )
+                        if (idx < playlists.lastIndex) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp),
                             )
-                        },
-                    )
+                        }
+                    }
                 }
             }
         }
@@ -442,34 +622,61 @@ private fun FavoritesList(
 ) {
     val scope = rememberCoroutineScope()
     var tracks by remember { mutableStateOf<List<TrackDto>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(repository) {
-        tracks = runCatching { repository.favorites() }.getOrDefault(emptyList())
+    suspend fun load(isRefresh: Boolean) {
+        if (isRefresh) refreshing = true else loading = true
+        error = null
+        runCatching { repository.favorites() }
+            .onSuccess { tracks = it }
+            .onFailure { err ->
+                if (tracks.isEmpty()) error = err.message ?: "Unable to load favorites"
+            }
+        loading = false
+        refreshing = false
     }
+
+    LaunchedEffect(repository) { load(isRefresh = false) }
 
     PullToRefreshBox(
         isRefreshing = refreshing,
-        onRefresh = {
-            scope.launch {
-                refreshing = true
-                tracks = runCatching { repository.favorites() }.getOrDefault(tracks)
-                refreshing = false
-            }
-        },
+        onRefresh = { scope.launch { load(isRefresh = true) } },
         modifier = Modifier.fillMaxSize(),
     ) {
-        LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            itemsIndexed(tracks, key = { _, t -> t.id }) { idx, track ->
-                TrackListRow(
-                    track = track,
-                    artUrl = repository.artUrl(track.artHash),
-                    onClick = { onPlayTracks(tracks, idx) },
-                )
+        when {
+            loading && tracks.isEmpty() -> SonderLoadingState()
+            error != null && tracks.isEmpty() -> SonderErrorState(
+                message = error.orEmpty(),
+                onRetry = { scope.launch { load(isRefresh = false) } },
+            )
+            tracks.isEmpty() -> SonderEmptyState(
+                icon = Icons.Default.FavoriteBorder,
+                title = stringResource(R.string.tab_favorites),
+                description = stringResource(R.string.library_empty_favorites),
+                actionLabel = stringResource(R.string.action_refresh),
+                onAction = { scope.launch { load(isRefresh = true) } },
+            )
+            else -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                LazyColumn(
+                    contentPadding = PaddingValues(top = 6.dp, bottom = 120.dp),
+                    modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
+                ) {
+                    itemsIndexed(tracks, key = { _, t -> t.id }) { idx, track ->
+                        TrackListRow(
+                            track = track,
+                            artUrl = repository.artUrl(track.artHash),
+                            onClick = { onPlayTracks(tracks, idx) },
+                        )
+                        if (idx < tracks.lastIndex) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -479,6 +686,7 @@ private fun FavoritesList(
 @Composable
 private fun DetailTopBar(
     title: String,
+    scrollBehavior: TopAppBarScrollBehavior,
     onBack: () -> Unit,
 ) {
     TopAppBar(
@@ -491,27 +699,25 @@ private fun DetailTopBar(
             )
         },
         navigationIcon = {
-            FilledTonalIconButton(
-                onClick = onBack,
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = SonderTokens.Ink,
-                ),
-            ) {
+            IconButton(onClick = onBack) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = stringResource(R.string.action_back),
                 )
             }
         },
+        scrollBehavior = scrollBehavior,
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = Color.Transparent,
-            titleContentColor = SonderTokens.Ink,
+            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f),
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
         ),
         windowInsets = WindowInsets(0),
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlbumDetailScreen(
     albumId: Long,
@@ -520,54 +726,170 @@ fun AlbumDetailScreen(
     onPlayTracks: (List<TrackDto>, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     var detail by remember { mutableStateOf<AlbumDetailDto?>(null) }
-    LaunchedEffect(albumId, repository) {
-        detail = runCatching { repository.album(albumId) }.getOrNull()
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var retryEpoch by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(albumId, repository, retryEpoch) {
+        loading = true
+        error = null
+        runCatching { repository.album(albumId) }
+            .onSuccess { detail = it }
+            .onFailure { error = it.message ?: "Unable to load album" }
+        loading = false
     }
 
-    Column(
-        modifier = modifier.fillMaxSize(),
-    ) {
-        DetailTopBar(title = detail?.album?.title ?: "Album", onBack = onBack)
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+    Column(modifier = modifier.fillMaxSize()) {
+        DetailTopBar(
+            title = detail?.album?.title ?: stringResource(R.string.detail_album_fallback),
+            scrollBehavior = scrollBehavior,
+            onBack = onBack,
+        )
+        BoxWithConstraints(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
         ) {
+            val isWide = maxWidth >= 600.dp
             val d = detail
-            if (d == null) {
-                item { CircularProgressIndicator(color = SonderTokens.Ink) }
-            } else {
-                item {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CoverArtBox(
-                            artUrl = repository.artUrl(d.album.artHash, full = true),
-                            modifier = Modifier.size(116.dp),
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(d.album.title, style = MaterialTheme.typography.titleLarge)
-                            Text(d.album.artist ?: "Unknown Artist", style = MaterialTheme.typography.bodySmall)
-                            d.album.year?.let {
-                                Text(it.toString(), style = SonderFiguresStyle.copy(color = SonderTokens.Ink3))
+            when {
+                loading && d == null -> SonderLoadingState()
+                error != null && d == null -> SonderErrorState(
+                    message = error.orEmpty(),
+                    onRetry = { retryEpoch++ },
+                )
+                d != null -> {
+                    if (isWide) {
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.width(260.dp).fillMaxHeight().padding(top = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                CoverArtBox(
+                                    artUrl = repository.artUrl(d.album.artHash, full = true),
+                                    modifier = Modifier.size(184.dp),
+                                )
+                                Text(
+                                    text = d.album.title,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = d.album.artist ?: stringResource(R.string.unknown_artist),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                val meta = listOfNotNull(
+                                    d.album.year?.toString(),
+                                    pluralStringResource(R.plurals.track_count, d.tracks.size, d.tracks.size),
+                                ).joinToString(" · ")
+                                Text(
+                                    text = meta,
+                                    style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (d.tracks.isNotEmpty()) {
+                                    FilledTonalButton(onClick = { onPlayTracks(d.tracks, 0) }) {
+                                        Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                        Spacer(Modifier.size(8.dp))
+                                        Text(stringResource(R.string.control_play_all))
+                                    }
+                                }
+                            }
+                            LazyColumn(
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                contentPadding = PaddingValues(top = 8.dp, bottom = 120.dp),
+                            ) {
+                                itemsIndexed(d.tracks, key = { _, t -> t.id }) { idx, track ->
+                                    TrackListRow(
+                                        track = track,
+                                        artUrl = null,
+                                        onClick = { onPlayTracks(d.tracks, idx) },
+                                    )
+                                    if (idx < d.tracks.lastIndex) {
+                                        HorizontalDivider(
+                                            color = MaterialTheme.colorScheme.outlineVariant,
+                                            modifier = Modifier.padding(horizontal = 16.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(top = 8.dp, bottom = 120.dp),
+                        ) {
+                            item {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        CoverArtBox(
+                                            artUrl = repository.artUrl(d.album.artHash, full = true),
+                                            modifier = Modifier.size(116.dp),
+                                        )
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(
+                                                text = d.album.title,
+                                                style = MaterialTheme.typography.titleLarge,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = d.album.artist ?: stringResource(R.string.unknown_artist),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                            d.album.year?.let {
+                                                Text(
+                                                    text = it.toString(),
+                                                    style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (d.tracks.isNotEmpty()) {
+                                        FilledTonalButton(onClick = { onPlayTracks(d.tracks, 0) }) {
+                                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                            Spacer(Modifier.size(8.dp))
+                                            Text(stringResource(R.string.control_play_all))
+                                        }
+                                    }
+                                }
+                            }
+                            itemsIndexed(d.tracks, key = { _, t -> t.id }) { idx, track ->
+                                TrackListRow(
+                                    track = track,
+                                    artUrl = null,
+                                    onClick = { onPlayTracks(d.tracks, idx) },
+                                )
+                                if (idx < d.tracks.lastIndex) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant,
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                    )
+                                }
                             }
                         }
                     }
-                }
-                itemsIndexed(d.tracks, key = { _, t -> t.id }) { idx, track ->
-                    TrackListRow(
-                        track = track,
-                        artUrl = null,
-                        onClick = { onPlayTracks(d.tracks, idx) },
-                    )
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ArtistDetailScreen(
     artistId: Long,
@@ -577,65 +899,141 @@ fun ArtistDetailScreen(
     onPlayTracks: (List<TrackDto>, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     var detail by remember { mutableStateOf<ArtistDetailDto?>(null) }
-    LaunchedEffect(artistId, repository) {
-        detail = runCatching { repository.artist(artistId) }.getOrNull()
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var retryEpoch by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(artistId, repository, retryEpoch) {
+        loading = true
+        error = null
+        runCatching { repository.artist(artistId) }
+            .onSuccess { detail = it }
+            .onFailure { error = it.message ?: "Unable to load artist" }
+        loading = false
     }
 
-    Column(
-        modifier = modifier.fillMaxSize(),
-    ) {
-        DetailTopBar(title = detail?.artist?.name ?: "Artist", onBack = onBack)
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+    Column(modifier = modifier.fillMaxSize()) {
+        DetailTopBar(
+            title = detail?.artist?.name ?: stringResource(R.string.detail_artist_fallback),
+            scrollBehavior = scrollBehavior,
+            onBack = onBack,
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            contentAlignment = Alignment.TopCenter,
         ) {
             val d = detail
-            if (d == null) {
-                item { CircularProgressIndicator(color = SonderTokens.Ink) }
-            } else {
-                item { Text(d.artist.name, style = MaterialTheme.typography.headlineMedium) }
-                if (d.albums.isNotEmpty()) {
-                    item { Text("Albums", style = MaterialTheme.typography.titleMedium) }
-                    items(d.albums, key = { it.id }) { album ->
-                        Card(
-                            onClick = { onOpenAlbum(album.id) },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.medium,
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            ),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            when {
+                loading && d == null -> SonderLoadingState()
+                error != null && d == null -> SonderErrorState(
+                    message = error.orEmpty(),
+                    onRetry = { retryEpoch++ },
+                )
+                d != null -> LazyColumn(
+                    modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 120.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            ListItem(
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                leadingContent = {
-                                    CoverArtBox(repository.artUrl(album.artHash), Modifier.size(44.dp))
-                                },
-                                headlineContent = {
-                                    Text(album.title, style = MaterialTheme.typography.bodyMedium)
-                                },
-                                supportingContent = album.year?.let { yr ->
-                                    {
-                                        Text(
-                                            yr.toString(),
-                                            style = SonderFiguresStyle.copy(color = SonderTokens.Ink3),
-                                        )
-                                    }
-                                },
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = d.artist.name,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "${pluralStringResource(R.plurals.album_count, d.artist.albumCount, d.artist.albumCount)} · ${pluralStringResource(R.plurals.track_count, d.artist.trackCount, d.artist.trackCount)}",
+                                    style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (d.tracks.isNotEmpty()) {
+                                FilledTonalButton(onClick = { onPlayTracks(d.tracks, 0) }) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                    Spacer(Modifier.size(6.dp))
+                                    Text(stringResource(R.string.control_play_all))
+                                }
+                            }
                         }
                     }
-                }
-                if (d.tracks.isNotEmpty()) {
-                    item { Text("Tracks", style = MaterialTheme.typography.titleMedium) }
-                    itemsIndexed(d.tracks, key = { _, t -> t.id }) { idx, track ->
-                        TrackListRow(
-                            track = track,
-                            artUrl = repository.artUrl(track.artHash),
-                            onClick = { onPlayTracks(d.tracks, idx) },
-                        )
+                    if (d.albums.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = stringResource(R.string.tab_albums),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 18.dp),
+                            )
+                        }
+                        item {
+                            SonderGroupedListContainer(modifier = Modifier.padding(horizontal = 18.dp)) {
+                                d.albums.forEachIndexed { idx, album ->
+                                    ListItem(
+                                        modifier = Modifier.clickable { onOpenAlbum(album.id) },
+                                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                        leadingContent = {
+                                            CoverArtBox(repository.artUrl(album.artHash), Modifier.size(44.dp))
+                                        },
+                                        headlineContent = {
+                                            Text(
+                                                text = album.title,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        supportingContent = album.year?.let { yr ->
+                                            {
+                                                Text(
+                                                    text = yr.toString(),
+                                                    style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        },
+                                    )
+                                    if (idx < d.albums.lastIndex) {
+                                        HorizontalDivider(
+                                            color = MaterialTheme.colorScheme.outlineVariant,
+                                            modifier = Modifier.padding(horizontal = 16.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (d.tracks.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = stringResource(R.string.detail_tracks_heading),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+                            )
+                        }
+                        itemsIndexed(d.tracks, key = { _, t -> t.id }) { idx, track ->
+                            TrackListRow(
+                                track = track,
+                                artUrl = repository.artUrl(track.artHash),
+                                onClick = { onPlayTracks(d.tracks, idx) },
+                            )
+                            if (idx < d.tracks.lastIndex) {
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant,
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -643,6 +1041,7 @@ fun ArtistDetailScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaylistDetailScreen(
     playlistId: Long,
@@ -651,32 +1050,96 @@ fun PlaylistDetailScreen(
     onPlayTracks: (List<TrackDto>, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     var detail by remember { mutableStateOf<PlaylistDetailDto?>(null) }
-    LaunchedEffect(playlistId, repository) {
-        detail = runCatching { repository.playlist(playlistId) }.getOrNull()
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var retryEpoch by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(playlistId, repository, retryEpoch) {
+        loading = true
+        error = null
+        runCatching { repository.playlist(playlistId) }
+            .onSuccess { detail = it }
+            .onFailure { error = it.message ?: "Unable to load playlist" }
+        loading = false
     }
 
-    Column(
-        modifier = modifier.fillMaxSize(),
-    ) {
-        DetailTopBar(title = detail?.playlist?.name ?: "Playlist", onBack = onBack)
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+    Column(modifier = modifier.fillMaxSize()) {
+        DetailTopBar(
+            title = detail?.playlist?.name ?: stringResource(R.string.detail_playlist_fallback),
+            scrollBehavior = scrollBehavior,
+            onBack = onBack,
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            contentAlignment = Alignment.TopCenter,
         ) {
             val d = detail
-            if (d == null) {
-                item { CircularProgressIndicator(color = SonderTokens.Ink) }
-            } else {
-                val tracks = d.items.map { it.track }
-                item { Text(d.playlist.name, style = MaterialTheme.typography.headlineMedium) }
-                itemsIndexed(tracks, key = { i, t -> "${t.id}-$i" }) { idx, track ->
-                    TrackListRow(
-                        track = track,
-                        artUrl = repository.artUrl(track.artHash),
-                        onClick = { onPlayTracks(tracks, idx) },
-                    )
+            when {
+                loading && d == null -> SonderLoadingState()
+                error != null && d == null -> SonderErrorState(
+                    message = error.orEmpty(),
+                    onRetry = { retryEpoch++ },
+                )
+                d != null -> {
+                    val tracks = d.items.map { it.track }
+                    if (tracks.isEmpty()) {
+                        SonderEmptyState(
+                            icon = Icons.AutoMirrored.Filled.QueueMusic,
+                            title = d.playlist.name,
+                            description = stringResource(R.string.library_empty_songs),
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
+                            contentPadding = PaddingValues(top = 8.dp, bottom = 120.dp),
+                        ) {
+                            item {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 18.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = d.playlist.name,
+                                            style = MaterialTheme.typography.headlineMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = pluralStringResource(R.plurals.track_count, tracks.size, tracks.size),
+                                            style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    FilledTonalButton(onClick = { onPlayTracks(tracks, 0) }) {
+                                        Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                        Spacer(Modifier.size(6.dp))
+                                        Text(stringResource(R.string.control_play_all))
+                                    }
+                                }
+                            }
+                            itemsIndexed(tracks, key = { i, t -> "${t.id}-$i" }) { idx, track ->
+                                TrackListRow(
+                                    track = track,
+                                    artUrl = repository.artUrl(track.artHash),
+                                    onClick = { onPlayTracks(tracks, idx) },
+                                )
+                                if (idx < tracks.lastIndex) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant,
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -690,80 +1153,150 @@ fun SearchScreen(
     onPlayTracks: (List<TrackDto>, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var query by remember { mutableStateOf("") }
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<TrackDto>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var retryEpoch by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(query, repository) {
+    LaunchedEffect(query, repository, retryEpoch) {
         val q = query.trim()
         if (q.isEmpty()) {
             results = emptyList()
+            searching = false
+            error = null
             return@LaunchedEffect
         }
+        searching = true
+        error = null
         delay(220)
-        results = runCatching { repository.search(q, limit = 50) }.getOrDefault(emptyList())
+        runCatching { repository.search(q, limit = 50) }
+            .onSuccess { results = it }
+            .onFailure { err ->
+                results = emptyList()
+                error = err.message ?: "Search failed"
+            }
+        searching = false
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text("Search", style = MaterialTheme.typography.headlineMedium)
-        DockedSearchBar(
-            inputField = {
-                SearchBarDefaults.InputField(
-                    query = query,
-                    onQueryChange = { query = it },
-                    onSearch = {},
-                    expanded = false,
-                    onExpandedChange = {},
-                    placeholder = { Text("Tracks, albums, artists") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = null,
-                            tint = SonderTokens.Ink2,
-                        )
-                    },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = "" }) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Clear search",
-                                    tint = SonderTokens.Ink2,
-                                )
-                            }
-                        }
-                    },
-                    colors = SearchBarDefaults.inputFieldColors(
-                        focusedTextColor = SonderTokens.Ink,
-                        unfocusedTextColor = SonderTokens.Ink,
-                        cursorColor = SonderTokens.Ink,
-                        focusedPlaceholderColor = SonderTokens.Ink3,
-                        unfocusedPlaceholderColor = SonderTokens.Ink3,
-                    ),
+    Column(modifier = modifier.fillMaxSize()) {
+        TopAppBar(
+            title = {
+                Text(
+                    text = stringResource(R.string.nav_search),
+                    style = MaterialTheme.typography.headlineMedium,
                 )
             },
-            expanded = false,
-            onExpandedChange = {},
-            colors = SearchBarDefaults.colors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                dividerColor = MaterialTheme.colorScheme.outlineVariant,
+            scrollBehavior = scrollBehavior,
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = Color.Transparent,
+                scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f),
+                titleContentColor = MaterialTheme.colorScheme.onSurface,
             ),
-            modifier = Modifier.fillMaxWidth(),
-        ) {}
-        LazyColumn(
-            contentPadding = PaddingValues(bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            windowInsets = WindowInsets(0),
+        )
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            itemsIndexed(results, key = { _, t -> t.id }) { idx, track ->
-                TrackListRow(
-                    track = track,
-                    artUrl = repository.artUrl(track.artHash),
-                    onClick = { onPlayTracks(results, idx) },
+            DockedSearchBar(
+                inputField = {
+                    SearchBarDefaults.InputField(
+                        query = query,
+                        onQueryChange = { query = it },
+                        onSearch = {},
+                        expanded = false,
+                        onExpandedChange = {},
+                        placeholder = { Text(stringResource(R.string.search_placeholder)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { query = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = stringResource(R.string.action_clear_search),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        },
+                        colors = SearchBarDefaults.inputFieldColors(
+                            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            cursorColor = MaterialTheme.colorScheme.primary,
+                            focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    )
+                },
+                expanded = false,
+                onExpandedChange = {},
+                colors = SearchBarDefaults.colors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    dividerColor = MaterialTheme.colorScheme.outlineVariant,
+                ),
+                modifier = Modifier
+                    .widthIn(max = 720.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {}
+
+            if (searching) {
+                LinearProgressIndicator(
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier
+                        .widthIn(max = 720.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
                 )
+            }
+
+            val trimmed = query.trim()
+            when {
+                trimmed.isEmpty() -> SonderEmptyState(
+                    icon = Icons.Default.Search,
+                    title = stringResource(R.string.search_idle_title),
+                    description = stringResource(R.string.search_idle_body),
+                )
+                error != null -> SonderErrorState(
+                    message = error.orEmpty(),
+                    onRetry = { retryEpoch++ },
+                )
+                !searching && results.isEmpty() -> SonderEmptyState(
+                    icon = Icons.Default.Search,
+                    title = stringResource(R.string.search_empty_title),
+                    description = stringResource(R.string.search_empty_body, trimmed),
+                )
+                else -> LazyColumn(
+                    contentPadding = PaddingValues(top = 6.dp, bottom = 120.dp),
+                    modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
+                ) {
+                    itemsIndexed(results, key = { _, t -> t.id }) { idx, track ->
+                        TrackListRow(
+                            track = track,
+                            artUrl = repository.artUrl(track.artHash),
+                            onClick = { onPlayTracks(results, idx) },
+                        )
+                        if (idx < results.lastIndex) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -774,76 +1307,50 @@ fun TrackListRow(
     track: TrackDto,
     artUrl: String?,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        ListItem(
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            leadingContent = if (artUrl != null) {
-                { CoverArtBox(artUrl = artUrl, modifier = Modifier.size(44.dp)) }
-            } else {
-                null
-            },
-            headlineContent = {
+    ListItem(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        leadingContent = if (artUrl != null) {
+            { CoverArtBox(artUrl = artUrl, modifier = Modifier.size(44.dp)) }
+        } else {
+            null
+        },
+        headlineContent = {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        supportingContent = {
+            Text(
+                text = track.artist ?: track.album,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        trailingContent = {
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                TrackFormatBadge(track = track)
                 Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    text = formatDuration(track.durationMs),
+                    style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            },
-            supportingContent = {
-                Text(
-                    text = track.artist ?: track.album,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
-            trailingContent = {
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-                        AssistChip(
-                            onClick = onClick,
-                            modifier = Modifier.height(22.dp),
-                            label = {
-                                if (track.isDsd) {
-                                    Text(
-                                        text = "DSD (v2)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = SonderTokens.Warn,
-                                    )
-                                } else {
-                                    Text(
-                                        text = "${track.format.uppercase()} · ${formatRate(track.sampleRate)}",
-                                        style = SonderFiguresStyle.copy(color = SonderTokens.Ink2),
-                                    )
-                                }
-                            },
-                            colors = AssistChipDefaults.assistChipColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            ),
-                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                        )
-                    }
-                    Text(
-                        text = formatDuration(track.durationMs),
-                        style = SonderFiguresStyle.copy(color = SonderTokens.Ink2),
-                    )
-                }
-            },
-        )
-    }
+            }
+        },
+    )
 }
 
 fun formatDuration(ms: Long): String {

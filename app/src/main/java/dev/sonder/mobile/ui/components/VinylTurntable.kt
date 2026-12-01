@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,6 +65,10 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
 import coil3.compose.AsyncImage
@@ -231,24 +236,31 @@ fun VinylTurntable(
     onSeekFraction: ((Float) -> Unit)? = null,
 ) {
     val reduced = rememberReducedMotion()
+    val turntableDesc = stringResource(R.string.turntable_description, albumTitle.ifBlank { "Sonder" })
+    val seekHintDesc = stringResource(R.string.turntable_seek_hint)
 
     if (!showVinyl) {
-        Box(
-            modifier = modifier
-                .fillMaxWidth(0.84f)
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(18.dp))
-                .background(SonderTokens.Soft)
-                .border(1.dp, SonderTokens.Hairline, RoundedCornerShape(18.dp)),
+        BoxWithConstraints(
+            modifier = modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
-            if (artUrl != null) {
-                AsyncImage(
-                    model = artUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+            val coverSide = minOf(maxWidth, maxHeight) * 0.84f
+            Box(
+                modifier = Modifier
+                    .size(coverSide)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (artUrl != null) {
+                    AsyncImage(
+                        model = artUrl,
+                        contentDescription = albumTitle.ifBlank { null },
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
         return
@@ -386,9 +398,7 @@ fun VinylTurntable(
     )
 
     BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .aspectRatio(1f),
+        modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
         val stageSide = minOf(maxWidth, maxHeight)
@@ -406,7 +416,14 @@ fun VinylTurntable(
         }
         val ringText = remember(albumTitle) { buildDeadWaxRingText(albumTitle) }
 
-        Box(modifier = Modifier.size(stageSide)) {
+        Box(
+            modifier = Modifier
+                .size(stageSide)
+                .semantics {
+                    contentDescription = turntableDesc
+                    if (canSeek) stateDescription = seekHintDesc
+                },
+        ) {
             // 1. Machined aluminum platter + dark #141416 rubber mat under the disc
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val s = size.width / TurntableGeometry.STAGE

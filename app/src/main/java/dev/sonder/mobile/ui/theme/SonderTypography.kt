@@ -32,54 +32,81 @@ val SonderFiguresStyle = TextStyle(
     fontFeatureSettings = "tnum",
 )
 
+/**
+ * Semantic Material 3 typography scale without hardcoded ink colors so M3 components
+ * inherit `LocalContentColor` (`onSurface`, `onPrimary`, `onSecondaryContainer`, etc.) cleanly.
+ */
 val SonderTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = MomoSignatureFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 36.sp,
         lineHeight = 44.sp,
-        color = SonderTokens.Ink,
     ),
     headlineMedium = TextStyle(
         fontFamily = MomoTrustSansFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 26.sp,
         lineHeight = 32.sp,
-        color = SonderTokens.Ink,
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = MomoTrustSansFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
     ),
     titleLarge = TextStyle(
         fontFamily = MomoTrustSansFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 18.sp,
         lineHeight = 24.sp,
-        color = SonderTokens.Ink,
     ),
     titleMedium = TextStyle(
         fontFamily = MomoTrustSansFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 15.sp,
         lineHeight = 20.sp,
-        color = SonderTokens.Ink,
+    ),
+    titleSmall = TextStyle(
+        fontFamily = MomoTrustSansFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = MomoTrustSansFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
     ),
     bodyMedium = TextStyle(
         fontFamily = MomoTrustSansFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp,
-        color = SonderTokens.Ink,
     ),
     bodySmall = TextStyle(
         fontFamily = MomoTrustSansFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.5.sp,
         lineHeight = 18.sp,
-        color = SonderTokens.Ink2,
+    ),
+    labelLarge = TextStyle(
+        fontFamily = MomoTrustSansFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+    ),
+    labelMedium = TextStyle(
+        fontFamily = MomoTrustSansFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
     ),
     labelSmall = TextStyle(
         fontFamily = MomoTrustSansFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.5.sp,
         lineHeight = 16.sp,
-        color = SonderTokens.Ink3,
     ),
 )

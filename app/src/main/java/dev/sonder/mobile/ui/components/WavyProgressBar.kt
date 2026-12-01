@@ -203,7 +203,7 @@ fun WavySeekBar(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(36.dp)
+            .height(48.dp)
             .semantics(mergeDescendants = true) {
                 progressBarRangeInfo = ProgressBarRangeInfo(displayedFraction, 0f..1f)
                 setProgress { target ->
