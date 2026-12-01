@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512" role="img" aria-label="Sonder Mobile Logo">
+  <defs>
+    <linearGradient id="vinylGrad" gradientUnits="userSpaceOnUse" x1="78" y1="22" x2="30" y2="86">
+      <stop offset="0" stop-color="#E8E6FF" />
+      <stop offset="0.45" stop-color="#B8A4FF" />
+      <stop offset="1" stop-color="#5E46B8" />
+    </linearGradient>
+    <linearGradient id="glassGrad" gradientUnits="userSpaceOnUse" x1="54" y1="22" x2="54" y2="86">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.302" />
+      <stop offset="0.6" stop-color="#FFFFFF" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+
+  <rect x="0" y="0" width="108" height="108" rx="24" fill="#09090E" />
+
+  <g transform="translate(5.94 5.94) scale(0.89)">
+    <!-- Main Vinyl Disc with Center Spindle Cutout -->
+    <path
+      fill="url(#vinylGrad)"
+      fill-rule="evenodd"
+      d="M54,20 A34,34 0 1,0 54,88 A34,34 0 1,0 54,20 Z M54,46 A8,8 0 1,1 54,62 A8,8 0 1,1 54,46 Z" />
+
+    <!-- Specular Cosmic Glass Highlight + Groove Arc -->
+    <path
+      fill="url(#glassGrad)"
+      fill-rule="evenodd"
+      d="M54,24 A30,30 0 1,0 54,84 A30,30 0 1,0 54,24 Z M54,32 A22,22 0 1,1 54,76 A22,22 0 1,1 54,32 Z" />
+
+    <!-- Minimalist Soundwave Arcs (Outer Vinyl Aura) -->
+    <path
+      fill="none"
+      stroke="#DFE0FF"
+      stroke-opacity="0.8"
+      stroke-width="2.4"
+      stroke-linecap="round"
+      d="M24.5,38.5 A33,33 0 0,0 24.5,69.5" />
+    <path
+      fill="none"
+      stroke="#DFE0FF"
+      stroke-opacity="0.8"
+      stroke-width="2.4"
+      stroke-linecap="round"
+      d="M83.5,38.5 A33,33 0 0,1 83.5,69.5" />
+
+    <!-- Minimalist Tonearm & Stylus Pivot -->
+    <path
+      fill="#F4F4F6"
+      d="M79,25 A4,4 0 1,0 79,33 A4,4 0 1,0 79,25 Z" />
+    <path
+      fill="none"
+      stroke="#F4F4F6"
+      stroke-width="3.2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      d="M78,31 L71,52 L64,58" />
+  </g>
+</svg>
