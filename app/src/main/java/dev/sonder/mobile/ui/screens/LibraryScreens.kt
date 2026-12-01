@@ -78,10 +78,12 @@ import dev.sonder.mobile.data.AlbumDetailDto
 import dev.sonder.mobile.data.AlbumDto
 import dev.sonder.mobile.data.ArtistDetailDto
 import dev.sonder.mobile.data.ArtistDto
+import dev.sonder.mobile.data.DesktopConnectionState
 import dev.sonder.mobile.data.LibraryRepository
 import dev.sonder.mobile.data.PlaylistDetailDto
 import dev.sonder.mobile.data.PlaylistDto
 import dev.sonder.mobile.data.TrackDto
+import dev.sonder.mobile.ui.components.DesktopUnavailableEmptyState
 import dev.sonder.mobile.ui.components.SonderEmptyState
 import dev.sonder.mobile.ui.components.SonderErrorState
 import dev.sonder.mobile.ui.components.SonderGroupedListContainer
@@ -91,6 +93,7 @@ import dev.sonder.mobile.ui.components.TrackFormatBadge
 import dev.sonder.mobile.ui.theme.SonderFiguresStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 enum class LibraryTab(@StringRes val labelRes: Int) {
     Albums(R.string.tab_albums),
@@ -103,11 +106,13 @@ enum class LibraryTab(@StringRes val labelRes: Int) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryHubScreen(
-    repository: LibraryRepository,
+    connectionState: DesktopConnectionState,
+    repository: LibraryRepository?,
     onOpenAlbum: (Long) -> Unit,
     onOpenArtist: (Long) -> Unit,
     onOpenPlaylist: (Long) -> Unit,
     onPlayTracks: (List<TrackDto>, Int) -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var activeTab by rememberSaveable { mutableStateOf(LibraryTab.Albums) }
@@ -160,14 +165,46 @@ fun LibraryHubScreen(
                 .fillMaxWidth()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
         ) {
-            when (activeTab) {
-                LibraryTab.Albums -> PaginatedAlbumsGrid(repository, onOpenAlbum)
-                LibraryTab.Artists -> ArtistsList(repository, onOpenArtist)
-                LibraryTab.Songs -> PaginatedSongsList(repository, onPlayTracks)
-                LibraryTab.Playlists -> PlaylistsList(repository, onOpenPlaylist)
-                LibraryTab.Favorites -> FavoritesList(repository, onPlayTracks)
+            when {
+                !connectionState.configLoaded -> SonderLoadingState()
+                repository == null -> DesktopUnavailableEmptyState(
+                    connectionState = connectionState,
+                    standaloneTitle = stringResource(R.string.standalone_library_title),
+                    standaloneDescription = stringResource(R.string.standalone_library_body),
+                    onOpenSettings = onOpenSettings,
+                )
+                else -> when (activeTab) {
+                    LibraryTab.Albums -> PaginatedAlbumsGrid(connectionState, repository, onOpenAlbum, onOpenSettings)
+                    LibraryTab.Artists -> ArtistsList(connectionState, repository, onOpenArtist, onOpenSettings)
+                    LibraryTab.Songs -> PaginatedSongsList(connectionState, repository, onPlayTracks, onOpenSettings)
+                    LibraryTab.Playlists -> PlaylistsList(connectionState, repository, onOpenPlaylist, onOpenSettings)
+                    LibraryTab.Favorites -> FavoritesList(connectionState, repository, onPlayTracks, onOpenSettings)
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun LibraryLoadErrorOrOfflineState(
+    connectionState: DesktopConnectionState,
+    connectionFailure: Boolean,
+    errorMessage: String,
+    onRetry: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    if (connectionState.isDisconnected || connectionFailure) {
+        DesktopUnavailableEmptyState(
+            connectionState = connectionState,
+            standaloneTitle = stringResource(R.string.standalone_library_title),
+            standaloneDescription = stringResource(R.string.standalone_library_body),
+            onOpenSettings = onOpenSettings,
+        )
+    } else {
+        SonderErrorState(
+            message = errorMessage,
+            onRetry = onRetry,
+        )
     }
 }
 
@@ -198,8 +235,10 @@ private fun LibraryTabRowContent(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PaginatedAlbumsGrid(
+    connectionState: DesktopConnectionState,
     repository: LibraryRepository,
     onOpenAlbum: (Long) -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var albums by remember { mutableStateOf<List<AlbumDto>>(emptyList()) }
@@ -208,6 +247,7 @@ private fun PaginatedAlbumsGrid(
     var loadingMore by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var connectionFailure by remember { mutableStateOf(false) }
 
     fun loadNextPage() {
         if (loadingMore || albums.size >= total) return
@@ -218,9 +258,13 @@ private fun PaginatedAlbumsGrid(
                     albums = albums + page.items
                     total = page.total
                     error = null
+                    connectionFailure = false
                 }
                 .onFailure { err ->
-                    if (albums.isEmpty()) error = err.message ?: "Unable to load albums"
+                    if (albums.isEmpty()) {
+                        connectionFailure = err is IOException
+                        error = err.message ?: "Unable to load albums"
+                    }
                 }
             loading = false
             loadingMore = false
@@ -231,13 +275,17 @@ private fun PaginatedAlbumsGrid(
         scope.launch {
             refreshing = true
             error = null
+            connectionFailure = false
             runCatching { repository.albums(limit = 50, offset = 0) }
                 .onSuccess { page ->
                     albums = page.items
                     total = page.total
                 }
                 .onFailure { err ->
-                    if (albums.isEmpty()) error = err.message ?: "Unable to load albums"
+                    if (albums.isEmpty()) {
+                        connectionFailure = err is IOException
+                        error = err.message ?: "Unable to load albums"
+                    }
                 }
             loading = false
             refreshing = false
@@ -249,6 +297,7 @@ private fun PaginatedAlbumsGrid(
         total = Int.MAX_VALUE
         loading = true
         error = null
+        connectionFailure = false
         loadNextPage()
     }
 
@@ -259,13 +308,17 @@ private fun PaginatedAlbumsGrid(
     ) {
         when {
             loading && albums.isEmpty() -> SonderLoadingState()
-            error != null && albums.isEmpty() -> SonderErrorState(
-                message = error.orEmpty(),
+            error != null && albums.isEmpty() -> LibraryLoadErrorOrOfflineState(
+                connectionState = connectionState,
+                connectionFailure = connectionFailure,
+                errorMessage = error.orEmpty(),
                 onRetry = {
                     loading = true
                     error = null
+                    connectionFailure = false
                     loadNextPage()
                 },
+                onOpenSettings = onOpenSettings,
             )
             albums.isEmpty() -> SonderEmptyState(
                 icon = Icons.Default.Album,
@@ -331,8 +384,10 @@ private fun PaginatedAlbumsGrid(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PaginatedSongsList(
+    connectionState: DesktopConnectionState,
     repository: LibraryRepository,
     onPlayTracks: (List<TrackDto>, Int) -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var tracks by remember { mutableStateOf<List<TrackDto>>(emptyList()) }
@@ -341,6 +396,7 @@ private fun PaginatedSongsList(
     var loadingMore by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var connectionFailure by remember { mutableStateOf(false) }
 
     fun loadNextPage() {
         if (loadingMore || tracks.size >= total) return
@@ -351,9 +407,13 @@ private fun PaginatedSongsList(
                     tracks = tracks + page.items
                     total = page.total
                     error = null
+                    connectionFailure = false
                 }
                 .onFailure { err ->
-                    if (tracks.isEmpty()) error = err.message ?: "Unable to load tracks"
+                    if (tracks.isEmpty()) {
+                        connectionFailure = err is IOException
+                        error = err.message ?: "Unable to load tracks"
+                    }
                 }
             loading = false
             loadingMore = false
@@ -364,13 +424,17 @@ private fun PaginatedSongsList(
         scope.launch {
             refreshing = true
             error = null
+            connectionFailure = false
             runCatching { repository.tracks(limit = 100, offset = 0) }
                 .onSuccess { page ->
                     tracks = page.items
                     total = page.total
                 }
                 .onFailure { err ->
-                    if (tracks.isEmpty()) error = err.message ?: "Unable to load tracks"
+                    if (tracks.isEmpty()) {
+                        connectionFailure = err is IOException
+                        error = err.message ?: "Unable to load tracks"
+                    }
                 }
             loading = false
             refreshing = false
@@ -382,6 +446,7 @@ private fun PaginatedSongsList(
         total = Int.MAX_VALUE
         loading = true
         error = null
+        connectionFailure = false
         loadNextPage()
     }
 
@@ -392,13 +457,17 @@ private fun PaginatedSongsList(
     ) {
         when {
             loading && tracks.isEmpty() -> SonderLoadingState()
-            error != null && tracks.isEmpty() -> SonderErrorState(
-                message = error.orEmpty(),
+            error != null && tracks.isEmpty() -> LibraryLoadErrorOrOfflineState(
+                connectionState = connectionState,
+                connectionFailure = connectionFailure,
+                errorMessage = error.orEmpty(),
                 onRetry = {
                     loading = true
                     error = null
+                    connectionFailure = false
                     loadNextPage()
                 },
+                onOpenSettings = onOpenSettings,
             )
             tracks.isEmpty() -> SonderEmptyState(
                 icon = Icons.Default.MusicNote,
@@ -440,22 +509,29 @@ private fun PaginatedSongsList(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ArtistsList(
+    connectionState: DesktopConnectionState,
     repository: LibraryRepository,
     onOpenArtist: (Long) -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var artists by remember { mutableStateOf<List<ArtistDto>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var connectionFailure by remember { mutableStateOf(false) }
 
     suspend fun load(isRefresh: Boolean) {
         if (isRefresh) refreshing = true else loading = true
         error = null
+        connectionFailure = false
         runCatching { repository.artists() }
             .onSuccess { artists = it }
             .onFailure { err ->
-                if (artists.isEmpty()) error = err.message ?: "Unable to load artists"
+                if (artists.isEmpty()) {
+                    connectionFailure = err is IOException
+                    error = err.message ?: "Unable to load artists"
+                }
             }
         loading = false
         refreshing = false
@@ -470,9 +546,12 @@ private fun ArtistsList(
     ) {
         when {
             loading && artists.isEmpty() -> SonderLoadingState()
-            error != null && artists.isEmpty() -> SonderErrorState(
-                message = error.orEmpty(),
+            error != null && artists.isEmpty() -> LibraryLoadErrorOrOfflineState(
+                connectionState = connectionState,
+                connectionFailure = connectionFailure,
+                errorMessage = error.orEmpty(),
                 onRetry = { scope.launch { load(isRefresh = false) } },
+                onOpenSettings = onOpenSettings,
             )
             artists.isEmpty() -> SonderEmptyState(
                 icon = Icons.Default.Person,
@@ -528,22 +607,29 @@ private fun ArtistsList(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PlaylistsList(
+    connectionState: DesktopConnectionState,
     repository: LibraryRepository,
     onOpenPlaylist: (Long) -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var playlists by remember { mutableStateOf<List<PlaylistDto>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var connectionFailure by remember { mutableStateOf(false) }
 
     suspend fun load(isRefresh: Boolean) {
         if (isRefresh) refreshing = true else loading = true
         error = null
+        connectionFailure = false
         runCatching { repository.playlists() }
             .onSuccess { playlists = it }
             .onFailure { err ->
-                if (playlists.isEmpty()) error = err.message ?: "Unable to load playlists"
+                if (playlists.isEmpty()) {
+                    connectionFailure = err is IOException
+                    error = err.message ?: "Unable to load playlists"
+                }
             }
         loading = false
         refreshing = false
@@ -558,9 +644,12 @@ private fun PlaylistsList(
     ) {
         when {
             loading && playlists.isEmpty() -> SonderLoadingState()
-            error != null && playlists.isEmpty() -> SonderErrorState(
-                message = error.orEmpty(),
+            error != null && playlists.isEmpty() -> LibraryLoadErrorOrOfflineState(
+                connectionState = connectionState,
+                connectionFailure = connectionFailure,
+                errorMessage = error.orEmpty(),
                 onRetry = { scope.launch { load(isRefresh = false) } },
+                onOpenSettings = onOpenSettings,
             )
             playlists.isEmpty() -> SonderEmptyState(
                 icon = Icons.AutoMirrored.Filled.QueueMusic,
@@ -617,22 +706,29 @@ private fun PlaylistsList(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FavoritesList(
+    connectionState: DesktopConnectionState,
     repository: LibraryRepository,
     onPlayTracks: (List<TrackDto>, Int) -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var tracks by remember { mutableStateOf<List<TrackDto>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var connectionFailure by remember { mutableStateOf(false) }
 
     suspend fun load(isRefresh: Boolean) {
         if (isRefresh) refreshing = true else loading = true
         error = null
+        connectionFailure = false
         runCatching { repository.favorites() }
             .onSuccess { tracks = it }
             .onFailure { err ->
-                if (tracks.isEmpty()) error = err.message ?: "Unable to load favorites"
+                if (tracks.isEmpty()) {
+                    connectionFailure = err is IOException
+                    error = err.message ?: "Unable to load favorites"
+                }
             }
         loading = false
         refreshing = false
@@ -647,9 +743,12 @@ private fun FavoritesList(
     ) {
         when {
             loading && tracks.isEmpty() -> SonderLoadingState()
-            error != null && tracks.isEmpty() -> SonderErrorState(
-                message = error.orEmpty(),
+            error != null && tracks.isEmpty() -> LibraryLoadErrorOrOfflineState(
+                connectionState = connectionState,
+                connectionFailure = connectionFailure,
+                errorMessage = error.orEmpty(),
                 onRetry = { scope.launch { load(isRefresh = false) } },
+                onOpenSettings = onOpenSettings,
             )
             tracks.isEmpty() -> SonderEmptyState(
                 icon = Icons.Default.FavoriteBorder,
@@ -1149,32 +1248,39 @@ fun PlaylistDetailScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(
-    repository: LibraryRepository,
+    connectionState: DesktopConnectionState,
+    repository: LibraryRepository?,
     onPlayTracks: (List<TrackDto>, Int) -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     var query by rememberSaveable { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<TrackDto>>(emptyList()) }
-    var searching by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var results by remember(repository) { mutableStateOf<List<TrackDto>>(emptyList()) }
+    var searching by remember(repository) { mutableStateOf(false) }
+    var error by remember(repository) { mutableStateOf<String?>(null) }
+    var connectionFailure by remember(repository) { mutableStateOf(false) }
     var retryEpoch by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(query, repository, retryEpoch) {
+        val repo = repository
         val q = query.trim()
-        if (q.isEmpty()) {
+        if (repo == null || q.isEmpty()) {
             results = emptyList()
             searching = false
             error = null
+            connectionFailure = false
             return@LaunchedEffect
         }
         searching = true
         error = null
+        connectionFailure = false
         delay(220)
-        runCatching { repository.search(q, limit = 50) }
+        runCatching { repo.search(q, limit = 50) }
             .onSuccess { results = it }
             .onFailure { err ->
                 results = emptyList()
+                connectionFailure = err is IOException
                 error = err.message ?: "Search failed"
             }
         searching = false
@@ -1197,103 +1303,136 @@ fun SearchScreen(
             windowInsets = WindowInsets(0),
         )
 
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            DockedSearchBar(
-                inputField = {
-                    SearchBarDefaults.InputField(
-                        query = query,
-                        onQueryChange = { query = it },
-                        onSearch = {},
-                        expanded = false,
-                        onExpandedChange = {},
-                        placeholder = { Text(stringResource(R.string.search_placeholder)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        },
-                        trailingIcon = {
-                            if (query.isNotEmpty()) {
-                                IconButton(onClick = { query = "" }) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = stringResource(R.string.action_clear_search),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        },
-                        colors = SearchBarDefaults.inputFieldColors(
-                            focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                            cursorColor = MaterialTheme.colorScheme.primary,
-                            focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                    )
-                },
-                expanded = false,
-                onExpandedChange = {},
-                colors = SearchBarDefaults.colors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    dividerColor = MaterialTheme.colorScheme.outlineVariant,
-                ),
+        val activeRepo = repository
+        if (!connectionState.configLoaded) {
+            Box(
                 modifier = Modifier
-                    .widthIn(max = 720.dp)
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                SonderLoadingState()
+            }
+        } else if (activeRepo == null) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                DesktopUnavailableEmptyState(
+                    connectionState = connectionState,
+                    standaloneTitle = stringResource(R.string.standalone_search_title),
+                    standaloneDescription = stringResource(R.string.standalone_search_body),
+                    onOpenSettings = onOpenSettings,
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-            ) {}
-
-            if (searching) {
-                LinearProgressIndicator(
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                DockedSearchBar(
+                    inputField = {
+                        SearchBarDefaults.InputField(
+                            query = query,
+                            onQueryChange = { query = it },
+                            onSearch = {},
+                            expanded = false,
+                            onExpandedChange = {},
+                            placeholder = { Text(stringResource(R.string.search_placeholder)) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                            trailingIcon = {
+                                if (query.isNotEmpty()) {
+                                    IconButton(onClick = { query = "" }) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = stringResource(R.string.action_clear_search),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            },
+                            colors = SearchBarDefaults.inputFieldColors(
+                                focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                cursorColor = MaterialTheme.colorScheme.primary,
+                                focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        )
+                    },
+                    expanded = false,
+                    onExpandedChange = {},
+                    colors = SearchBarDefaults.colors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        dividerColor = MaterialTheme.colorScheme.outlineVariant,
+                    ),
                     modifier = Modifier
                         .widthIn(max = 720.dp)
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
-                )
-            }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {}
 
-            val trimmed = query.trim()
-            when {
-                trimmed.isEmpty() -> SonderEmptyState(
-                    icon = Icons.Default.Search,
-                    title = stringResource(R.string.search_idle_title),
-                    description = stringResource(R.string.search_idle_body),
-                )
-                error != null -> SonderErrorState(
-                    message = error.orEmpty(),
-                    onRetry = { retryEpoch++ },
-                )
-                !searching && results.isEmpty() -> SonderEmptyState(
-                    icon = Icons.Default.Search,
-                    title = stringResource(R.string.search_empty_title),
-                    description = stringResource(R.string.search_empty_body, trimmed),
-                )
-                else -> LazyColumn(
-                    contentPadding = PaddingValues(top = 6.dp, bottom = 120.dp),
-                    modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
-                ) {
-                    itemsIndexed(results, key = { _, t -> t.id }) { idx, track ->
-                        TrackListRow(
-                            track = track,
-                            artUrl = repository.artUrl(track.artHash),
-                            onClick = { onPlayTracks(results, idx) },
+                if (searching) {
+                    LinearProgressIndicator(
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier
+                            .widthIn(max = 720.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp),
+                    )
+                }
+
+                val trimmed = query.trim()
+                when {
+                    trimmed.isEmpty() -> SonderEmptyState(
+                        icon = Icons.Default.Search,
+                        title = stringResource(R.string.search_idle_title),
+                        description = stringResource(R.string.search_idle_body),
+                    )
+                    error != null -> if (connectionState.isDisconnected || connectionFailure) {
+                        DesktopUnavailableEmptyState(
+                            connectionState = connectionState,
+                            standaloneTitle = stringResource(R.string.standalone_search_title),
+                            standaloneDescription = stringResource(R.string.standalone_search_body),
+                            onOpenSettings = onOpenSettings,
                         )
-                        if (idx < results.lastIndex) {
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                                modifier = Modifier.padding(horizontal = 16.dp),
+                    } else {
+                        SonderErrorState(
+                            message = error.orEmpty(),
+                            onRetry = { retryEpoch++ },
+                        )
+                    }
+                    !searching && results.isEmpty() -> SonderEmptyState(
+                        icon = Icons.Default.Search,
+                        title = stringResource(R.string.search_empty_title),
+                        description = stringResource(R.string.search_empty_body, trimmed),
+                    )
+                    else -> LazyColumn(
+                        contentPadding = PaddingValues(top = 6.dp, bottom = 120.dp),
+                        modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
+                    ) {
+                        itemsIndexed(results, key = { _, t -> t.id }) { idx, track ->
+                            TrackListRow(
+                                track = track,
+                                artUrl = activeRepo.artUrl(track.artHash),
+                                onClick = { onPlayTracks(results, idx) },
                             )
+                            if (idx < results.lastIndex) {
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant,
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                )
+                            }
                         }
                     }
                 }

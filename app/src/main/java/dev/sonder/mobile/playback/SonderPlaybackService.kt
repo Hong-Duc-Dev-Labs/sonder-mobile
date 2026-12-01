@@ -346,7 +346,19 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
 
     override fun stop() {
         controller?.stop()
-        _state.update { it.copy(isPlaying = false, isBuffering = false) }
+        controller?.clearMediaItems()
+        _state.update {
+            it.copy(
+                queue = emptyList(),
+                currentIndex = -1,
+                isPlaying = false,
+                isBuffering = false,
+                positionMs = 0L,
+                durationMs = 0L,
+                errorMessage = null,
+                signalPath = SignalPathState(),
+            )
+        }
     }
 
     override fun release() {

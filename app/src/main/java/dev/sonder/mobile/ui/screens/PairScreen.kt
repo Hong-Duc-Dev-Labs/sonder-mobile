@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,6 +33,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -39,8 +41,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +53,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -87,10 +93,15 @@ import dev.sonder.mobile.ui.theme.SonderFiguresStyle
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PairScreen(
     onPaired: (PairedServerConfig) -> Unit,
     modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    isRepair: Boolean = false,
+    initialHost: String = "",
+    initialPort: Int? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -98,8 +109,8 @@ fun PairScreen(
     val discovered by discovery.discover().collectAsState(initial = emptyList())
 
     var scannerOpen by remember { mutableStateOf(false) }
-    var host by remember { mutableStateOf("") }
-    var port by remember { mutableStateOf("48210") }
+    var host by remember(initialHost) { mutableStateOf(initialHost) }
+    var port by remember(initialPort) { mutableStateOf((initialPort ?: 48210).toString()) }
     var code by remember { mutableStateOf("") }
     var fingerprint by remember { mutableStateOf("") }
     var deviceName by remember {
@@ -154,88 +165,188 @@ fun PairScreen(
         }
     }
 
-    BoxWithConstraints(
-        modifier = modifier
+    val openQrScanner = {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            scannerOpen = true
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    val handleQrScanned: (String) -> Unit = { raw ->
+        PairingUriParser.parse(raw).onSuccess { payload ->
+            scannerOpen = false
+            host = payload.host
+            port = payload.port.toString()
+            code = payload.code
+            fingerprint = payload.fingerprint
+            hostError = false
+            credentialError = false
+            submitPairing(payload)
+        }.onFailure { err ->
+            errorMessage = err.message
+        }
+    }
+
+    val submitManualPairing = {
+        val portNum = port.trim().toIntOrNull()
+        if (host.isBlank() || portNum == null || portNum !in 1024..65535) {
+            hostError = true
+            errorMessage = hostPortErrorText
+        } else if (code.isBlank() || fingerprint.trim().length != 64) {
+            credentialError = true
+            errorMessage = codeFingerprintErrorText
+        } else {
+            hostError = false
+            credentialError = false
+            submitPairing(
+                PairingPayload(
+                    host = host.trim(),
+                    port = portNum,
+                    code = code.trim(),
+                    fingerprint = fingerprint.trim().lowercase(),
+                    serverName = host.trim(),
+                ),
+            )
+        }
+    }
+
+    val containerModifier = if (onBack != null) {
+        modifier.fillMaxSize()
+    } else {
+        modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .systemBarsPadding()
-            .imePadding(),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        val isExpanded = maxWidth >= 840.dp
-        val maxContentWidth = if (isExpanded) 960.dp else 560.dp
+    }
 
-        Column(
-            modifier = Modifier
-                .widthIn(max = maxContentWidth)
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.displayLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.pair_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            if (isExpanded) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        QrSection(
-                            scannerOpen = scannerOpen,
-                            onOpenScanner = {
-                                val granted = ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.CAMERA,
-                                ) == PackageManager.PERMISSION_GRANTED
-                                if (granted) {
-                                    scannerOpen = true
-                                } else {
-                                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                                }
-                            },
-                            onCloseScanner = { scannerOpen = false },
-                            onScanned = { raw ->
-                                PairingUriParser.parse(raw).onSuccess { payload ->
-                                    scannerOpen = false
-                                    host = payload.host
-                                    port = payload.port.toString()
-                                    code = payload.code
-                                    fingerprint = payload.fingerprint
-                                    hostError = false
-                                    credentialError = false
-                                    submitPairing(payload)
-                                }.onFailure { err ->
-                                    errorMessage = err.message
-                                }
-                            },
-                        )
-                        LanDiscoverySection(
-                            servers = discovered,
-                            onSelect = { srv ->
-                                host = srv.host
-                                port = srv.port.toString()
-                                hostError = false
-                            },
+    Column(modifier = containerModifier) {
+        if (onBack != null) {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(
+                            if (isRepair) R.string.settings_repair_title else R.string.settings_pair_title,
+                        ),
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
                         )
                     }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                windowInsets = WindowInsets(0),
+            )
+        }
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .imePadding(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            val isExpanded = maxWidth >= 840.dp
+            val maxContentWidth = if (isExpanded) 960.dp else 560.dp
+            val bottomPadding = if (onBack != null) 120.dp else 28.dp
+
+            Column(
+                modifier = Modifier
+                    .widthIn(max = maxContentWidth)
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 20.dp, end = 20.dp, top = if (onBack != null) 8.dp else 28.dp, bottom = bottomPadding),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (onBack == null) {
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.displayLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.pair_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                if (isExpanded) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            QrSection(
+                                scannerOpen = scannerOpen,
+                                onOpenScanner = openQrScanner,
+                                onCloseScanner = { scannerOpen = false },
+                                onScanned = handleQrScanned,
+                            )
+                            LanDiscoverySection(
+                                servers = discovered,
+                                onSelect = { srv ->
+                                    host = srv.host
+                                    port = srv.port.toString()
+                                    hostError = false
+                                },
+                            )
+                        }
+                        ManualPairingCard(
+                            modifier = Modifier.weight(1f),
+                            host = host,
+                            port = port,
+                            code = code,
+                            fingerprint = fingerprint,
+                            deviceName = deviceName,
+                            pairing = pairing,
+                            errorMessage = errorMessage,
+                            hostError = hostError,
+                            credentialError = credentialError,
+                            onHostChange = { host = it; hostError = false },
+                            onPortChange = { port = it; hostError = false },
+                            onCodeChange = { code = it; credentialError = false },
+                            onFingerprintChange = { fingerprint = it; credentialError = false },
+                            onDeviceNameChange = { deviceName = it.take(64) },
+                            onSubmit = submitManualPairing,
+                        )
+                    }
+                } else {
+                    QrSection(
+                        scannerOpen = scannerOpen,
+                        onOpenScanner = openQrScanner,
+                        onCloseScanner = { scannerOpen = false },
+                        onScanned = handleQrScanned,
+                    )
+                    LanDiscoverySection(
+                        servers = discovered,
+                        onSelect = { srv ->
+                            host = srv.host
+                            port = srv.port.toString()
+                            hostError = false
+                        },
+                    )
                     ManualPairingCard(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                         host = host,
                         port = port,
                         code = code,
@@ -250,111 +361,9 @@ fun PairScreen(
                         onCodeChange = { code = it; credentialError = false },
                         onFingerprintChange = { fingerprint = it; credentialError = false },
                         onDeviceNameChange = { deviceName = it.take(64) },
-                        onSubmit = {
-                            val portNum = port.trim().toIntOrNull()
-                            if (host.isBlank() || portNum == null || portNum !in 1024..65535) {
-                                hostError = true
-                                errorMessage = hostPortErrorText
-                                return@ManualPairingCard
-                            }
-                            if (code.isBlank() || fingerprint.trim().length != 64) {
-                                credentialError = true
-                                errorMessage = codeFingerprintErrorText
-                                return@ManualPairingCard
-                            }
-                            hostError = false
-                            credentialError = false
-                            submitPairing(
-                                PairingPayload(
-                                    host = host.trim(),
-                                    port = portNum,
-                                    code = code.trim(),
-                                    fingerprint = fingerprint.trim().lowercase(),
-                                    serverName = host.trim(),
-                                ),
-                            )
-                        },
+                        onSubmit = submitManualPairing,
                     )
                 }
-            } else {
-                QrSection(
-                    scannerOpen = scannerOpen,
-                    onOpenScanner = {
-                        val granted = ContextCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.CAMERA,
-                        ) == PackageManager.PERMISSION_GRANTED
-                        if (granted) {
-                            scannerOpen = true
-                        } else {
-                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                        }
-                    },
-                    onCloseScanner = { scannerOpen = false },
-                    onScanned = { raw ->
-                        PairingUriParser.parse(raw).onSuccess { payload ->
-                            scannerOpen = false
-                            host = payload.host
-                            port = payload.port.toString()
-                            code = payload.code
-                            fingerprint = payload.fingerprint
-                            hostError = false
-                            credentialError = false
-                            submitPairing(payload)
-                        }.onFailure { err ->
-                            errorMessage = err.message
-                        }
-                    },
-                )
-                LanDiscoverySection(
-                    servers = discovered,
-                    onSelect = { srv ->
-                        host = srv.host
-                        port = srv.port.toString()
-                        hostError = false
-                    },
-                )
-                ManualPairingCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    host = host,
-                    port = port,
-                    code = code,
-                    fingerprint = fingerprint,
-                    deviceName = deviceName,
-                    pairing = pairing,
-                    errorMessage = errorMessage,
-                    hostError = hostError,
-                    credentialError = credentialError,
-                    onHostChange = { host = it; hostError = false },
-                    onPortChange = { port = it; hostError = false },
-                    onCodeChange = { code = it; credentialError = false },
-                    onFingerprintChange = { fingerprint = it; credentialError = false },
-                    onDeviceNameChange = { deviceName = it.take(64) },
-                    onSubmit = {
-                        val portNum = port.trim().toIntOrNull()
-                        if (host.isBlank() || portNum == null || portNum !in 1024..65535) {
-                            hostError = true
-                            errorMessage = hostPortErrorText
-                            return@ManualPairingCard
-                        }
-                        if (code.isBlank() || fingerprint.trim().length != 64) {
-                            credentialError = true
-                            errorMessage = codeFingerprintErrorText
-                            return@ManualPairingCard
-                        }
-                        hostError = false
-                        credentialError = false
-                        submitPairing(
-                            PairingPayload(
-                                host = host.trim(),
-                                port = portNum,
-                                code = code.trim(),
-                                fingerprint = fingerprint.trim().lowercase(),
-                                serverName = host.trim(),
-                            ),
-                        )
-                    },
-                )
             }
         }
     }

@@ -9,14 +9,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.WarningAmber
@@ -45,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.sonder.mobile.R
+import dev.sonder.mobile.data.DesktopConnectionState
 import dev.sonder.mobile.data.TrackDto
 import dev.sonder.mobile.playback.formatRate
 import dev.sonder.mobile.ui.theme.SonderFiguresStyle
@@ -268,12 +272,60 @@ fun SonderEmptyState(
             )
             if (actionLabel != null && onAction != null) {
                 Spacer(Modifier.height(4.dp))
-                FilledTonalButton(onClick = onAction) {
+                FilledTonalButton(
+                    onClick = onAction,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(actionLabel)
                 }
             }
         }
     }
+}
+
+/**
+ * Shared M3 empty state for standalone (unpaired) and disconnected/offline Sonder Desktop states,
+ * guiding the user to Settings › Sonder Desktop Connection without crashing or spamming errors.
+ */
+@Composable
+fun DesktopUnavailableEmptyState(
+    connectionState: DesktopConnectionState,
+    standaloneTitle: String,
+    standaloneDescription: String,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val serverName = connectionState.config?.serverName.orEmpty()
+    val icon: ImageVector
+    val title: String
+    val description: String
+
+    when {
+        !connectionState.isPaired -> {
+            icon = Icons.Default.LibraryMusic
+            title = standaloneTitle
+            description = standaloneDescription
+        }
+        connectionState.manualDisconnected -> {
+            icon = Icons.Default.CloudOff
+            title = stringResource(R.string.disconnected_title, serverName)
+            description = stringResource(R.string.disconnected_body)
+        }
+        else -> {
+            icon = Icons.Default.CloudOff
+            title = stringResource(R.string.offline_title, serverName)
+            description = stringResource(R.string.offline_body)
+        }
+    }
+
+    SonderEmptyState(
+        icon = icon,
+        title = title,
+        description = description,
+        actionLabel = stringResource(R.string.action_desktop_connection),
+        onAction = onOpenSettings,
+        modifier = modifier,
+    )
 }
 
 /**

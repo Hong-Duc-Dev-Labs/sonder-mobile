@@ -1,5 +1,8 @@
 package dev.sonder.mobile
 
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -32,6 +35,7 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -75,14 +79,18 @@ import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
-import dev.sonder.mobile.data.PairedServerConfig
+import dev.sonder.mobile.data.DesktopConnectionReducer
+import dev.sonder.mobile.data.DesktopConnectionState
 import dev.sonder.mobile.data.PairingStore
 import dev.sonder.mobile.data.PinnedTlsFactory
 import dev.sonder.mobile.data.RemoteLibraryRepository
+import dev.sonder.mobile.data.RootTab
 import dev.sonder.mobile.data.SonderApiClient
+import dev.sonder.mobile.data.TrackDto
 import dev.sonder.mobile.playback.Media3PlaybackBackend
 import dev.sonder.mobile.playback.PlaybackClientHolder
 import dev.sonder.mobile.ui.components.AmbientBackdrop
+import dev.sonder.mobile.ui.components.DesktopUnavailableEmptyState
 import dev.sonder.mobile.ui.components.NowPlayingSheet
 import dev.sonder.mobile.ui.screens.AlbumDetailScreen
 import dev.sonder.mobile.ui.screens.ArtistDetailScreen
@@ -92,10 +100,12 @@ import dev.sonder.mobile.ui.screens.MiniPlayerBar
 import dev.sonder.mobile.ui.screens.PairScreen
 import dev.sonder.mobile.ui.screens.PlaylistDetailScreen
 import dev.sonder.mobile.ui.screens.SearchScreen
+import dev.sonder.mobile.ui.screens.SettingsScreen
 import dev.sonder.mobile.ui.theme.SonderTheme
 import dev.sonder.mobile.ui.theme.SonderTokens
 import dev.sonder.mobile.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
 
 class MainActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
@@ -116,65 +126,81 @@ private sealed interface NavDestination {
     data object Home : NavDestination
     data object Library : NavDestination
     data object Search : NavDestination
+    data object Settings : NavDestination
+    data object Pair : NavDestination
     data class Album(val id: Long) : NavDestination
     data class Artist(val id: Long) : NavDestination
     data class Playlist(val id: Long) : NavDestination
 }
 
-@Composable
-private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val pairingStore = remember(context) { PairingStore(context) }
-    val pairedConfig by pairingStore.configFlow.collectAsState(initial = null)
+private fun RootTab.toDestination(): NavDestination = when (this) {
+    RootTab.Home -> NavDestination.Home
+    RootTab.Library -> NavDestination.Library
+    RootTab.Search -> NavDestination.Search
+    RootTab.Settings -> NavDestination.Settings
+}
 
-    if (pairedConfig == null) {
-        SonderTheme {
-            PairScreen(
-                onPaired = { config ->
-                    scope.launch { pairingStore.save(config) }
-                },
+private fun appVersionName(context: Context): String {
+    val pkgInfo = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(
+                context.packageName,
+                PackageManager.PackageInfoFlags.of(0L),
             )
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0)
         }
-        return
-    }
-
-    val config: PairedServerConfig = pairedConfig ?: return
-    SonderAuthenticatedApp(
-        config = config,
-        windowSizeClass = windowSizeClass,
-        onUnpair = { scope.launch { pairingStore.clear() } },
-    )
+    }.getOrNull()
+    return pkgInfo?.versionName ?: "0.1.7"
 }
 
 @OptIn(coil3.annotation.DelicateCoilApi::class)
 @Composable
-private fun SonderAuthenticatedApp(
-    config: PairedServerConfig,
-    windowSizeClass: WindowSizeClass,
-    onUnpair: () -> Unit,
-) {
+private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val reduced = rememberReducedMotion()
-    val pinnedClient = remember(config.fingerprint, config.token) {
-        val client = PinnedTlsFactory.buildPinnedClient(
-            expectedSpkiSha256 = config.fingerprint,
-            bearerTokenProvider = { config.token },
-        )
-        PlaybackClientHolder.setClient(client)
+    val pairingStore = remember(context) { PairingStore(context) }
+    val appVersion = remember(context) { appVersionName(context) }
+
+    var connectionState by remember { mutableStateOf(DesktopConnectionState()) }
+    LaunchedEffect(pairingStore) {
+        pairingStore.configFlow.collect { loadedConfig ->
+            connectionState = DesktopConnectionReducer.onConfigLoaded(connectionState, loadedConfig)
+        }
+    }
+
+    // Configure Coil once against the dynamic Call.Factory so TLS pins & tokens update atomically.
+    remember(context) {
         SingletonImageLoader.setUnsafe(
             ImageLoader.Builder(context)
                 .components {
-                    add(OkHttpNetworkFetcherFactory(callFactory = { client }))
+                    add(OkHttpNetworkFetcherFactory(callFactory = { PlaybackClientHolder.dynamicCallFactory }))
                 }
                 .build(),
         )
-        client
+        true
     }
-    val apiClient = remember(config.baseUrl, pinnedClient) {
-        SonderApiClient(config.baseUrl, pinnedClient)
+
+    val activeConfig = if (connectionState.shouldExposeRemoteLibrary) connectionState.config else null
+    val pinnedClient = remember(activeConfig?.fingerprint, activeConfig?.token) {
+        if (activeConfig != null) {
+            PinnedTlsFactory.buildPinnedClient(
+                expectedSpkiSha256 = activeConfig.fingerprint,
+                bearerTokenProvider = { activeConfig.token },
+            ).also { PlaybackClientHolder.setClient(it) }
+        } else {
+            OkHttpClient().also { PlaybackClientHolder.setClient(it) }
+        }
     }
-    val repository = remember(apiClient) { RemoteLibraryRepository(apiClient) }
+    val apiClient = remember(activeConfig?.baseUrl, pinnedClient) {
+        activeConfig?.let { SonderApiClient(it.baseUrl, pinnedClient) }
+    }
+    val repository = remember(apiClient) {
+        apiClient?.let { RemoteLibraryRepository(it) }
+    }
+
     val playback = remember(context) { Media3PlaybackBackend(context) }
     val playbackState by playback.state.collectAsState()
 
@@ -194,21 +220,33 @@ private fun SonderAuthenticatedApp(
             }
         }
 
-        // Health probe for graceful PC disconnect/sleep reconnect banner.
-        var serverOffline by remember { mutableStateOf(false) }
+        // Health probe when paired and connected/connecting for graceful PC sleep reconnect banner.
         var retryEpoch by remember { mutableIntStateOf(0) }
-        LaunchedEffect(apiClient, retryEpoch) {
-            serverOffline = runCatching { apiClient.health() }.isFailure
+        LaunchedEffect(apiClient, connectionState.manualDisconnected, retryEpoch) {
+            val client = apiClient ?: return@LaunchedEffect
+            if (connectionState.manualDisconnected) return@LaunchedEffect
+            runCatching { client.health() }
+                .onSuccess { health ->
+                    connectionState = DesktopConnectionReducer.onHealthProbeSuccess(connectionState, health)
+                }
+                .onFailure { err ->
+                    connectionState = DesktopConnectionReducer.onHealthProbeFailure(connectionState, err.message)
+                }
         }
 
-        var destination by remember { mutableStateOf<NavDestination>(NavDestination.Home) }
-        var previousRoot by remember { mutableStateOf<NavDestination>(NavDestination.Home) }
+        val initialRoot = remember { DesktopConnectionReducer.resolveStartupTab(connectionState).toDestination() }
+        var destination by remember { mutableStateOf(initialRoot) }
+        var previousRoot by remember { mutableStateOf(initialRoot) }
         var nowPlayingOpen by remember { mutableStateOf(false) }
 
         val isDetailDestination = destination is NavDestination.Album ||
             destination is NavDestination.Artist ||
             destination is NavDestination.Playlist
 
+        BackHandler(enabled = !nowPlayingOpen && destination == NavDestination.Pair) {
+            destination = NavDestination.Settings
+            previousRoot = NavDestination.Settings
+        }
         BackHandler(enabled = !nowPlayingOpen && isDetailDestination) {
             destination = previousRoot
         }
@@ -220,6 +258,7 @@ private fun SonderAuthenticatedApp(
         val isHomeSelected = destination == NavDestination.Home
         val isLibrarySelected = destination == NavDestination.Library || isDetailDestination
         val isSearchSelected = destination == NavDestination.Search
+        val isSettingsSelected = destination == NavDestination.Settings || destination == NavDestination.Pair
 
         val selectHome = {
             destination = NavDestination.Home
@@ -232,6 +271,19 @@ private fun SonderAuthenticatedApp(
         val selectSearch = {
             destination = NavDestination.Search
             previousRoot = NavDestination.Search
+        }
+        val selectSettings = {
+            destination = NavDestination.Settings
+            previousRoot = NavDestination.Settings
+        }
+
+        val unavailableDetailFallback = @Composable {
+            DesktopUnavailableEmptyState(
+                connectionState = connectionState,
+                standaloneTitle = stringResource(R.string.standalone_library_title),
+                standaloneDescription = stringResource(R.string.standalone_library_body),
+                onOpenSettings = selectSettings,
+            )
         }
 
         Box(
@@ -262,11 +314,13 @@ private fun SonderAuthenticatedApp(
                         Column(modifier = Modifier.fillMaxWidth()) {
                             MiniPlayerBar(
                                 playback = playbackState,
-                                artUrl = repository.artUrl(playbackState.currentTrack?.artHash),
+                                artUrl = repository?.artUrl(playbackState.currentTrack?.artHash),
                                 onTogglePlay = { playback.togglePlayPause() },
                                 onNext = { playback.next() },
                                 onOpenNowPlaying = {
-                                    if (playbackState.currentTrack != null) nowPlayingOpen = true
+                                    if (repository != null && playbackState.currentTrack != null) {
+                                        nowPlayingOpen = true
+                                    }
                                 },
                             )
                             HorizontalDivider(
@@ -320,6 +374,19 @@ private fun SonderAuthenticatedApp(
                                         )
                                     },
                                     label = { Text(stringResource(R.string.nav_search)) },
+                                    alwaysShowLabel = true,
+                                    colors = itemColors,
+                                )
+                                NavigationBarItem(
+                                    selected = isSettingsSelected,
+                                    onClick = selectSettings,
+                                    icon = {
+                                        Icon(
+                                            Icons.Default.Settings,
+                                            contentDescription = stringResource(R.string.nav_settings),
+                                        )
+                                    },
+                                    label = { Text(stringResource(R.string.nav_settings)) },
                                     alwaysShowLabel = true,
                                     colors = itemColors,
                                 )
@@ -386,6 +453,19 @@ private fun SonderAuthenticatedApp(
                                 alwaysShowLabel = true,
                                 colors = railColors,
                             )
+                            NavigationRailItem(
+                                selected = isSettingsSelected,
+                                onClick = selectSettings,
+                                icon = {
+                                    Icon(
+                                        Icons.Default.Settings,
+                                        contentDescription = stringResource(R.string.nav_settings),
+                                    )
+                                },
+                                label = { Text(stringResource(R.string.nav_settings)) },
+                                alwaysShowLabel = true,
+                                colors = railColors,
+                            )
                         }
                         VerticalDivider(
                             thickness = 0.5.dp,
@@ -399,10 +479,17 @@ private fun SonderAuthenticatedApp(
                             .weight(1f)
                             .fillMaxHeight(),
                     ) {
-                        if (serverOffline) {
+                        val serverName = connectionState.config?.serverName.orEmpty()
+                        if (connectionState.shouldShowReconnectBanner &&
+                            destination != NavDestination.Settings &&
+                            destination != NavDestination.Pair
+                        ) {
                             ReconnectBanner(
-                                serverName = config.serverName,
-                                onRetry = { retryEpoch++ },
+                                serverName = serverName,
+                                onRetry = {
+                                    connectionState = DesktopConnectionReducer.onReconnectRequested(connectionState)
+                                    retryEpoch++
+                                },
                             )
                         }
 
@@ -412,57 +499,129 @@ private fun SonderAuthenticatedApp(
                                 .weight(1f),
                             contentAlignment = Alignment.TopStart,
                         ) {
-                            val playTracks = { tracks: List<dev.sonder.mobile.data.TrackDto>, idx: Int ->
-                                playback.playQueue(
-                                    tracks = tracks,
-                                    startIndex = idx,
-                                    streamUrlOf = { repository.streamUrl(it) },
-                                    artUrlOf = { repository.artUrl(it) },
-                                )
+                            val playTracks = { tracks: List<TrackDto>, idx: Int ->
+                                val repo = repository
+                                if (repo != null) {
+                                    playback.playQueue(
+                                        tracks = tracks,
+                                        startIndex = idx,
+                                        streamUrlOf = { repo.streamUrl(it) },
+                                        artUrlOf = { repo.artUrl(it) },
+                                    )
+                                }
                             }
 
                             when (val dest = destination) {
                                 NavDestination.Home -> HomeScreen(
-                                    serverName = config.serverName,
+                                    connectionState = connectionState,
                                     repository = repository,
                                     onOpenAlbum = { destination = NavDestination.Album(it) },
                                     onOpenPlaylist = { destination = NavDestination.Playlist(it) },
                                     onPlayTracks = playTracks,
-                                    onDisconnect = {
-                                        playback.stop()
-                                        onUnpair()
-                                    },
+                                    onOpenSettings = selectSettings,
                                 )
                                 NavDestination.Library -> LibraryHubScreen(
+                                    connectionState = connectionState,
                                     repository = repository,
                                     onOpenAlbum = { destination = NavDestination.Album(it) },
                                     onOpenArtist = { destination = NavDestination.Artist(it) },
                                     onOpenPlaylist = { destination = NavDestination.Playlist(it) },
                                     onPlayTracks = playTracks,
+                                    onOpenSettings = selectSettings,
                                 )
                                 NavDestination.Search -> SearchScreen(
+                                    connectionState = connectionState,
                                     repository = repository,
                                     onPlayTracks = playTracks,
+                                    onOpenSettings = selectSettings,
                                 )
-                                is NavDestination.Album -> AlbumDetailScreen(
-                                    albumId = dest.id,
-                                    repository = repository,
-                                    onBack = { destination = previousRoot },
-                                    onPlayTracks = playTracks,
+                                NavDestination.Settings -> SettingsScreen(
+                                    connectionState = connectionState,
+                                    appVersion = appVersion,
+                                    onOpenPairing = { destination = NavDestination.Pair },
+                                    onConnect = {
+                                        connectionState = DesktopConnectionReducer.onReconnectRequested(connectionState)
+                                        retryEpoch++
+                                    },
+                                    onDisconnect = {
+                                        playback.stop()
+                                        nowPlayingOpen = false
+                                        connectionState = DesktopConnectionReducer.onDisconnectRequested(connectionState)
+                                    },
+                                    onForgetServer = {
+                                        val removedName = connectionState.config?.serverName
+                                        playback.stop()
+                                        nowPlayingOpen = false
+                                        connectionState = DesktopConnectionReducer.onForgetServer(connectionState)
+                                        scope.launch {
+                                            pairingStore.clear()
+                                            if (!removedName.isNullOrBlank()) {
+                                                snackbarHostState.showSnackbar(
+                                                    message = context.getString(R.string.forgotten_snackbar, removedName),
+                                                    duration = SnackbarDuration.Short,
+                                                )
+                                            }
+                                        }
+                                    },
                                 )
-                                is NavDestination.Artist -> ArtistDetailScreen(
-                                    artistId = dest.id,
-                                    repository = repository,
-                                    onBack = { destination = previousRoot },
-                                    onOpenAlbum = { destination = NavDestination.Album(it) },
-                                    onPlayTracks = playTracks,
+                                NavDestination.Pair -> PairScreen(
+                                    onPaired = { newConfig ->
+                                        connectionState = DesktopConnectionReducer.onPairingSucceeded(
+                                            connectionState,
+                                            newConfig,
+                                        )
+                                        destination = NavDestination.Settings
+                                        previousRoot = NavDestination.Settings
+                                        scope.launch { pairingStore.save(newConfig) }
+                                    },
+                                    onBack = {
+                                        destination = NavDestination.Settings
+                                        previousRoot = NavDestination.Settings
+                                    },
+                                    isRepair = connectionState.isPaired,
+                                    initialHost = connectionState.config?.host.orEmpty(),
+                                    initialPort = connectionState.config?.port,
                                 )
-                                is NavDestination.Playlist -> PlaylistDetailScreen(
-                                    playlistId = dest.id,
-                                    repository = repository,
-                                    onBack = { destination = previousRoot },
-                                    onPlayTracks = playTracks,
-                                )
+                                is NavDestination.Album -> {
+                                    val repo = repository
+                                    if (repo != null) {
+                                        AlbumDetailScreen(
+                                            albumId = dest.id,
+                                            repository = repo,
+                                            onBack = { destination = previousRoot },
+                                            onPlayTracks = playTracks,
+                                        )
+                                    } else {
+                                        unavailableDetailFallback()
+                                    }
+                                }
+                                is NavDestination.Artist -> {
+                                    val repo = repository
+                                    if (repo != null) {
+                                        ArtistDetailScreen(
+                                            artistId = dest.id,
+                                            repository = repo,
+                                            onBack = { destination = previousRoot },
+                                            onOpenAlbum = { destination = NavDestination.Album(it) },
+                                            onPlayTracks = playTracks,
+                                        )
+                                    } else {
+                                        unavailableDetailFallback()
+                                    }
+                                }
+                                is NavDestination.Playlist -> {
+                                    val repo = repository
+                                    if (repo != null) {
+                                        PlaylistDetailScreen(
+                                            playlistId = dest.id,
+                                            repository = repo,
+                                            onBack = { destination = previousRoot },
+                                            onPlayTracks = playTracks,
+                                        )
+                                    } else {
+                                        unavailableDetailFallback()
+                                    }
+                                }
                             }
                         }
 
@@ -475,10 +634,12 @@ private fun SonderAuthenticatedApp(
                             ) {
                                 MiniPlayerBar(
                                     playback = playbackState,
-                                    artUrl = repository.artUrl(playbackState.currentTrack?.artHash),
+                                    artUrl = repository?.artUrl(playbackState.currentTrack?.artHash),
                                     onTogglePlay = { playback.togglePlayPause() },
                                     onNext = { playback.next() },
-                                    onOpenNowPlaying = { nowPlayingOpen = true },
+                                    onOpenNowPlaying = {
+                                        if (repository != null) nowPlayingOpen = true
+                                    },
                                     modifier = Modifier.widthIn(max = 680.dp),
                                 )
                             }
@@ -498,17 +659,20 @@ private fun SonderAuthenticatedApp(
             }
             val fadeSpec = if (reduced) snap<Float>() else spring(stiffness = SonderTokens.SpringStiffness)
 
-            AnimatedVisibility(
-                visible = nowPlayingOpen && playbackState.currentTrack != null,
-                enter = slideInVertically(animationSpec = slideSpec) { it } + fadeIn(fadeSpec),
-                exit = slideOutVertically(animationSpec = slideSpec) { it } + fadeOut(fadeSpec),
-            ) {
-                NowPlayingSheet(
-                    playback = playbackState,
-                    repository = repository,
-                    backend = playback,
-                    onDismiss = { nowPlayingOpen = false },
-                )
+            val activeRepo = repository
+            if (activeRepo != null) {
+                AnimatedVisibility(
+                    visible = nowPlayingOpen && playbackState.currentTrack != null,
+                    enter = slideInVertically(animationSpec = slideSpec) { it } + fadeIn(fadeSpec),
+                    exit = slideOutVertically(animationSpec = slideSpec) { it } + fadeOut(fadeSpec),
+                ) {
+                    NowPlayingSheet(
+                        playback = playbackState,
+                        repository = activeRepo,
+                        backend = playback,
+                        onDismiss = { nowPlayingOpen = false },
+                    )
+                }
             }
         }
     }
