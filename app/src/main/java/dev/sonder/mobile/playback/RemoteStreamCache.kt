@@ -145,8 +145,6 @@ class RemoteStreamCache(
             if (handle.isCancelled || !handle.isReady) {
                 handle.file.delete()
             }
-        } finally {
-            activeHandles.remove(handle.trackId, handle)
         }
     }
 
@@ -169,9 +167,13 @@ class RemoteStreamCache(
         for (file in files) {
             if (totalSize <= maxCacheBytes) break
             val id = file.name.removeSuffix(".tmp").toLongOrNull()
-            if (id != null && (id == excludeTrackId || activeHandles.containsKey(id))) continue
+            val isActive = id != null && activeHandles[id]?.let {
+                !it.isComplete && !it.isCancelled && it.error == null
+            } == true
+            if (id != null && (id == excludeTrackId || isActive)) continue
             val len = file.length()
             if (file.delete()) {
+                if (id != null) activeHandles.remove(id)
                 totalSize -= len
             }
         }
