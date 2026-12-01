@@ -92,3 +92,58 @@ data class LocalTrackFtsEntity(
     val albumTitle: String,
     val fileName: String,
 )
+
+@Entity(tableName = "local_playlists")
+data class LocalPlaylistEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+@Entity(
+    tableName = "local_playlist_tracks",
+    primaryKeys = ["playlistId", "trackId"],
+    foreignKeys = [
+        ForeignKey(
+            entity = LocalPlaylistEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["playlistId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+        ForeignKey(
+            entity = LocalTrackEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["trackId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [
+        Index(value = ["playlistId"]),
+        Index(value = ["trackId"]),
+    ],
+)
+data class LocalPlaylistTrackEntity(
+    val playlistId: Long,
+    val trackId: Long,
+    val position: Int,
+    val addedAt: Long,
+)
+
+@Entity(
+    tableName = "local_play_history",
+    indices = [
+        Index(value = ["trackId"]),
+        Index(value = ["playedAt"]),
+    ],
+)
+data class LocalPlayHistoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val trackId: Long,
+    val title: String,
+    val artist: String?,
+    val album: String,
+    val artHash: String?,
+    val durationMs: Long,
+    val playedAt: Long,
+)

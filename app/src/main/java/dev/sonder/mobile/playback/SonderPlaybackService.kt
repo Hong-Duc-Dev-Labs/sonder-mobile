@@ -308,6 +308,8 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
     private var positionJob: Job? = null
     private var pendingPlayAction: (() -> Unit)? = null
     private var queueIsLocalSource: Boolean = false
+    private var lastStreamUrlOf: (Long) -> String = { "" }
+    private var lastArtUrlOf: (String?) -> String? = { null }
 
     init {
         refreshAudioOutputsAndSignalPath()
@@ -405,6 +407,8 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
         artUrlOf: (String?) -> String?,
     ) {
         if (tracks.isEmpty() || startIndex !in tracks.indices) return
+        lastStreamUrlOf = streamUrlOf
+        lastArtUrlOf = artUrlOf
         val selected = tracks[startIndex]
         val selectedUrl = streamUrlOf(selected.id)
         queueIsLocalSource = selectedUrl.startsWith("content://") || selectedUrl.startsWith("file://")
@@ -538,7 +542,11 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
 
     override fun removeFromQueue(index: Int) {
         val q = _state.value.queue
-        if (index !in q.indices || q.size <= 1) return
+        if (index !in q.indices) return
+        if (q.size <= 1) {
+            clearQueue()
+            return
+        }
         controller?.removeMediaItem(index)
         val mutable = q.toMutableList().also { it.removeAt(index) }
         val newIndex = when {
@@ -547,6 +555,49 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
             else -> _state.value.currentIndex
         }
         _state.update { it.copy(queue = mutable, currentIndex = newIndex) }
+    }
+
+    override fun shuffleQueue() {
+        val q = _state.value.queue
+        val cur = _state.value.currentIndex
+        if (q.size <= 1 || cur !in q.indices) return
+        val shuffled = shuffleQueueKeepingCurrent(q, cur)
+        val ctrl = controller
+        if (ctrl != null) {
+            if (cur != 0) {
+                ctrl.moveMediaItem(cur, 0)
+            }
+            if (ctrl.mediaItemCount > 1) {
+                ctrl.removeMediaItems(1, ctrl.mediaItemCount)
+            }
+            val restItems = shuffled.drop(1).map { track ->
+                val meta = MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(track.artist)
+                    .setAlbumTitle(track.album)
+                    .apply {
+                        lastArtUrlOf(track.artHash)?.let { setArtworkUri(Uri.parse(it)) }
+                    }
+                    .build()
+                MediaItem.Builder()
+                    .setMediaId(track.id.toString())
+                    .setUri(lastStreamUrlOf(track.id))
+                    .setMediaMetadata(meta)
+                    .build()
+            }
+            ctrl.addMediaItems(restItems)
+        }
+        _state.update { it.copy(queue = shuffled, currentIndex = 0) }
+    }
+
+    override fun clearQueue() {
+        stop()
+    }
+
+    override fun updateTrackFavorite(trackId: Long, isFavorite: Boolean) {
+        _state.update { s ->
+            s.copy(queue = s.queue.map { if (it.id == trackId) it.copy(isFavorite = isFavorite) else it })
+        }
     }
 
     override fun moveQueueItem(fromIndex: Int, toIndex: Int) {

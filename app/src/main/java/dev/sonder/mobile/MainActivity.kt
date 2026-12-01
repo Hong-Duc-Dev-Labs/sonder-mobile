@@ -1,12 +1,14 @@
 package dev.sonder.mobile
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -116,6 +118,9 @@ import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import dev.sonder.mobile.data.AppLanguage
+import dev.sonder.mobile.data.AppPreferences
+import dev.sonder.mobile.data.AppPreferencesStore
 import dev.sonder.mobile.data.DesktopConnectionReducer
 import dev.sonder.mobile.data.DesktopConnectionState
 import dev.sonder.mobile.data.PairingStore
@@ -130,6 +135,7 @@ import dev.sonder.mobile.data.local.LibrarySourcePreferences
 import dev.sonder.mobile.data.local.LocalLibraryDatabase
 import dev.sonder.mobile.data.local.LocalLibraryRepository
 import dev.sonder.mobile.data.local.LocalLibraryScanner
+import dev.sonder.mobile.data.local.PlayHistoryTracker
 import dev.sonder.mobile.data.local.ScanProgressState
 import dev.sonder.mobile.data.local.resolveActiveLibrarySource
 import java.io.File
@@ -145,6 +151,7 @@ import dev.sonder.mobile.ui.components.NowPlayingSheet
 import dev.sonder.mobile.ui.components.computeBottomContentPadding
 import dev.sonder.mobile.ui.screens.AlbumDetailScreen
 import dev.sonder.mobile.ui.screens.ArtistDetailScreen
+import dev.sonder.mobile.ui.screens.HistoryStatsScreen
 import dev.sonder.mobile.ui.screens.HomeScreen
 import dev.sonder.mobile.ui.screens.LibraryHubScreen
 import dev.sonder.mobile.ui.screens.MiniPlayerBar
@@ -157,10 +164,16 @@ import dev.sonder.mobile.ui.theme.SonderTheme
 import dev.sonder.mobile.ui.theme.SonderTokens
 import dev.sonder.mobile.ui.theme.rememberReducedMotion
 import dev.sonder.mobile.ui.theme.tabSlideDirection
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppPreferencesStore.wrapContextWithLocale(newBase))
+    }
+
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -181,6 +194,7 @@ private sealed interface NavDestination {
     data object Search : NavDestination
     data object Settings : NavDestination
     data object Pair : NavDestination
+    data object HistoryStats : NavDestination
     data class Album(val id: Long) : NavDestination
     data class Artist(val id: Long) : NavDestination
     data class Playlist(val id: Long) : NavDestination
@@ -281,6 +295,7 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
     }
     val sourcePrefs = remember(context) { LibrarySourcePreferences(context) }
     val dspPrefs = remember(context) { DspPreferencesStore(context) }
+    val appPrefsStore = remember(context) { AppPreferencesStore(context) }
 
     val localRoots by localDb.rootDao().observeRoots().collectAsState(initial = emptyList())
     val localTrackCount by localDb.trackDao().observeTrackCount().collectAsState(initial = 0)
@@ -289,6 +304,7 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
     val sourceMode by sourcePrefs.sourceModeFlow.collectAsState(initial = LibrarySourceMode.Auto)
     val usbDirectEnabled by sourcePrefs.usbDirectEnabledFlow.collectAsState(initial = false)
     val dspSettings by dspPrefs.settingsFlow.collectAsState(initial = DspSettings())
+    val appPreferences by appPrefsStore.preferencesFlow.collectAsState(initial = AppPreferences())
 
     val activeSource = resolveActiveLibrarySource(
         mode = sourceMode,
@@ -305,6 +321,28 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
 
     val playback = remember(context) { HybridPlaybackBackend(context) }
     val playbackState by playback.state.collectAsState()
+
+    val historyTracker = remember(localRepository) {
+        PlayHistoryTracker(
+            onRecordPlay = { track ->
+                scope.launch {
+                    runCatching { localRepository.recordPlayHistory(track) }
+                }
+            },
+        )
+    }
+
+    LaunchedEffect(playbackState.currentTrack?.id, playbackState.isPlaying) {
+        while (isActive) {
+            historyTracker.onPlaybackUpdate(
+                track = playbackState.currentTrack,
+                isPlaying = playbackState.isPlaying,
+                nowMs = SystemClock.elapsedRealtime(),
+            )
+            if (!playbackState.isPlaying) break
+            delay(1_000L)
+        }
+    }
 
     LaunchedEffect(usbDirectEnabled) {
         playback.setUsbDirectEnabled(usbDirectEnabled)
@@ -394,7 +432,8 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
 
         val isDetailDestination = destination is NavDestination.Album ||
             destination is NavDestination.Artist ||
-            destination is NavDestination.Playlist
+            destination is NavDestination.Playlist ||
+            destination == NavDestination.HistoryStats
 
         BackHandler(enabled = !nowPlayingOpen && destination == NavDestination.Pair) {
             destination = NavDestination.Settings
@@ -444,10 +483,14 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background),
         ) {
-            AmbientBackdrop(
-                artColors = playbackState.currentTrack?.artColors ?: emptyList(),
-                isPlaying = playbackState.isPlaying,
-            )
+            if (appPreferences.fogBackdropEnabled) {
+                AmbientBackdrop(
+                    artColors = playbackState.currentTrack?.artColors ?: emptyList(),
+                    isPlaying = playbackState.isPlaying,
+                )
+            } else {
+                Box(modifier = Modifier.fillMaxSize().background(SonderTokens.Canvas))
+            }
 
             val showCompactFloatingChrome = !useNavigationRail && destination != NavDestination.Pair
             val hasMiniPlayer = playbackState.currentTrack != null
@@ -617,6 +660,7 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                                         onOpenSettings = selectSettings,
                                         isLocalLibrary = isLocalLibrary,
                                         onAddLocalFolder = requestAddLocalFolder,
+                                        onOpenHistoryStats = { destination = NavDestination.HistoryStats },
                                     )
                                     NavDestination.Library -> LibraryHubScreen(
                                         connectionState = connectionState,
@@ -692,6 +736,20 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                                             scope.launch { dspPrefs.save(updated) }
                                             playback.setDspSettings(updated)
                                         },
+                                        appPreferences = appPreferences,
+                                        onNowPlayingStyleChange = { style ->
+                                            scope.launch { appPrefsStore.setNowPlayingStyle(style) }
+                                        },
+                                        onFogBackdropToggle = { enabled ->
+                                            scope.launch { appPrefsStore.setFogBackdropEnabled(enabled) }
+                                        },
+                                        onLanguageChange = { lang ->
+                                            scope.launch {
+                                                appPrefsStore.setLanguage(lang)
+                                                (context as? Activity)?.recreate()
+                                            }
+                                        },
+                                        onOpenHistoryStats = { destination = NavDestination.HistoryStats },
                                     )
                                     else -> Unit
                                 }
@@ -773,6 +831,19 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                                             unavailableDetailFallback()
                                         }
                                     }
+                                    NavDestination.HistoryStats -> HistoryStatsScreen(
+                                        localRepository = localRepository,
+                                        onBack = { destination = previousRoot },
+                                        onPlayTrack = { track ->
+                                            scope.launch { localRepository.markTrackPlayed(track.id) }
+                                            playback.playQueue(
+                                                tracks = listOf(track),
+                                                startIndex = 0,
+                                                streamUrlOf = { localRepository.streamUrl(it) },
+                                                artUrlOf = { localRepository.artUrl(it) },
+                                            )
+                                        },
+                                    )
                                     else -> Unit
                                 }
                             }
@@ -855,6 +926,35 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                         onUpdateDspSettings = { updated ->
                             scope.launch { dspPrefs.save(updated) }
                             playback.setDspSettings(updated)
+                        },
+                        nowPlayingStyle = appPreferences.nowPlayingStyle,
+                        onNowPlayingStyleChange = { style ->
+                            scope.launch { appPrefsStore.setNowPlayingStyle(style) }
+                        },
+                        fogBackdropEnabled = appPreferences.fogBackdropEnabled,
+                        onToggleFavorite = if (activeRepo is LocalLibraryRepository) {
+                            { track ->
+                                scope.launch {
+                                    val next = activeRepo.toggleFavorite(track.id)
+                                    playback.updateTrackFavorite(track.id, next)
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                        onSaveQueueAsPlaylist = if (activeRepo is LocalLibraryRepository) {
+                            { playlistName ->
+                                val ids = playbackState.queue.map { it.id }
+                                scope.launch {
+                                    activeRepo.createPlaylist(playlistName, ids)
+                                    snackbarHostState.showSnackbar(
+                                        message = context.getString(R.string.playlist_saved_snackbar, playlistName),
+                                        duration = SnackbarDuration.Short,
+                                    )
+                                }
+                            }
+                        } else {
+                            null
                         },
                     )
                 }

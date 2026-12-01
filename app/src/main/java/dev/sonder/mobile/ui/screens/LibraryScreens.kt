@@ -28,16 +28,27 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DockedSearchBar
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -48,11 +59,13 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
@@ -83,6 +96,7 @@ import dev.sonder.mobile.data.LibraryRepository
 import dev.sonder.mobile.data.PlaylistDetailDto
 import dev.sonder.mobile.data.PlaylistDto
 import dev.sonder.mobile.data.TrackDto
+import dev.sonder.mobile.data.local.LocalLibraryRepository
 import dev.sonder.mobile.ui.components.DesktopUnavailableEmptyState
 import dev.sonder.mobile.ui.components.LocalSonderBottomContentPadding
 import dev.sonder.mobile.ui.components.SonderEmptyState
@@ -480,6 +494,15 @@ private fun PaginatedSongsList(
                 onAction = ::refresh,
             )
             else -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                var playlistTargetTrack by remember { mutableStateOf<TrackDto?>(null) }
+                val localRepo = repository as? LocalLibraryRepository
+                if (playlistTargetTrack != null && localRepo != null) {
+                    AddToPlaylistDialog(
+                        track = playlistTargetTrack!!,
+                        localRepository = localRepo,
+                        onDismiss = { playlistTargetTrack = null },
+                    )
+                }
                 LazyColumn(
                     contentPadding = PaddingValues(top = 6.dp, bottom = LocalSonderBottomContentPadding.current),
                     modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
@@ -492,6 +515,17 @@ private fun PaginatedSongsList(
                             track = track,
                             artUrl = repository.artUrl(track.artHash),
                             onClick = { onPlayTracks(tracks, idx) },
+                            onToggleFavorite = localRepo?.let { repo ->
+                                {
+                                    scope.launch {
+                                        val next = repo.toggleFavorite(track.id)
+                                        tracks = tracks.map {
+                                            if (it.id == track.id) it.copy(isFavorite = next) else it
+                                        }
+                                    }
+                                }
+                            },
+                            onAddToPlaylist = localRepo?.let { { playlistTargetTrack = track } },
                         )
                         if (idx < tracks.lastIndex) {
                             HorizontalDivider(
@@ -616,11 +650,15 @@ private fun PlaylistsList(
     onOpenSettings: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val localRepo = repository as? LocalLibraryRepository
     var playlists by remember { mutableStateOf<List<PlaylistDto>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var connectionFailure by remember { mutableStateOf(false) }
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<PlaylistDto?>(null) }
+    var deleteTarget by remember { mutableStateOf<PlaylistDto?>(null) }
 
     suspend fun load(isRefresh: Boolean) {
         if (isRefresh) refreshing = true else loading = true
@@ -640,6 +678,71 @@ private fun PlaylistsList(
 
     LaunchedEffect(repository) { load(isRefresh = false) }
 
+    if (showCreateDialog && localRepo != null) {
+        PlaylistNameDialog(
+            title = stringResource(R.string.playlist_create_title),
+            initialName = "",
+            confirmLabel = stringResource(R.string.action_create),
+            onConfirm = { name ->
+                showCreateDialog = false
+                scope.launch {
+                    localRepo.createPlaylist(name)
+                    load(isRefresh = true)
+                }
+            },
+            onDismiss = { showCreateDialog = false },
+        )
+    }
+
+    if (renameTarget != null && localRepo != null) {
+        val target = renameTarget!!
+        PlaylistNameDialog(
+            title = stringResource(R.string.playlist_rename_title),
+            initialName = target.name,
+            confirmLabel = stringResource(R.string.action_save),
+            onConfirm = { name ->
+                renameTarget = null
+                scope.launch {
+                    localRepo.renamePlaylist(target.id, name)
+                    load(isRefresh = true)
+                }
+            },
+            onDismiss = { renameTarget = null },
+        )
+    }
+
+    if (deleteTarget != null && localRepo != null) {
+        val target = deleteTarget!!
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = { Text(stringResource(R.string.playlist_delete_title, target.name)) },
+            text = { Text(stringResource(R.string.playlist_delete_body)) },
+            confirmButton = {
+                FilledTonalButton(
+                    onClick = {
+                        deleteTarget = null
+                        scope.launch {
+                            localRepo.deletePlaylist(target.id)
+                            load(isRefresh = true)
+                        }
+                    },
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    ),
+                ) {
+                    Text(stringResource(R.string.action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
     SonderPullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = { scope.launch { load(isRefresh = true) } },
@@ -657,16 +760,43 @@ private fun PlaylistsList(
             playlists.isEmpty() -> SonderEmptyState(
                 icon = Icons.AutoMirrored.Filled.QueueMusic,
                 title = stringResource(R.string.tab_playlists),
-                description = stringResource(R.string.library_empty_playlists),
-                actionLabel = stringResource(R.string.action_refresh),
-                onAction = { scope.launch { load(isRefresh = true) } },
+                description = stringResource(
+                    if (localRepo != null) R.string.library_empty_playlists_local else R.string.library_empty_playlists,
+                ),
+                actionLabel = stringResource(
+                    if (localRepo != null) R.string.playlist_create_action else R.string.action_refresh,
+                ),
+                onAction = {
+                    if (localRepo != null) {
+                        showCreateDialog = true
+                    } else {
+                        scope.launch { load(isRefresh = true) }
+                    }
+                },
             )
             else -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(
                     contentPadding = PaddingValues(top = 6.dp, bottom = LocalSonderBottomContentPadding.current),
                     modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
                 ) {
+                    if (localRepo != null) {
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                FilledTonalButton(onClick = { showCreateDialog = true }) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.size(6.dp))
+                                    Text(stringResource(R.string.playlist_create_action))
+                                }
+                            }
+                        }
+                    }
                     itemsIndexed(playlists, key = { _, pl -> pl.id }) { idx, pl ->
+                        var menuOpen by remember { mutableStateOf(false) }
                         ListItem(
                             modifier = Modifier.clickable { onOpenPlaylist(pl.id) },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -685,12 +815,47 @@ private fun PlaylistsList(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             },
-                            trailingContent = {
+                            supportingContent = {
                                 Text(
                                     text = pluralStringResource(R.plurals.track_count, pl.itemCount, pl.itemCount),
                                     style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                            },
+                            trailingContent = if (localRepo != null) {
+                                {
+                                    Box {
+                                        IconButton(onClick = { menuOpen = true }) {
+                                            Icon(
+                                                imageVector = Icons.Default.MoreVert,
+                                                contentDescription = stringResource(R.string.action_more),
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = menuOpen,
+                                            onDismissRequest = { menuOpen = false },
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.playlist_rename_action)) },
+                                                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                                onClick = {
+                                                    menuOpen = false
+                                                    renameTarget = pl
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.action_delete)) },
+                                                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+                                                onClick = {
+                                                    menuOpen = false
+                                                    deleteTarget = pl
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                null
                             },
                         )
                         if (idx < playlists.lastIndex) {
@@ -715,6 +880,7 @@ private fun FavoritesList(
     onOpenSettings: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val localRepo = repository as? LocalLibraryRepository
     var tracks by remember { mutableStateOf<List<TrackDto>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
@@ -756,7 +922,9 @@ private fun FavoritesList(
             tracks.isEmpty() -> SonderEmptyState(
                 icon = Icons.Default.FavoriteBorder,
                 title = stringResource(R.string.tab_favorites),
-                description = stringResource(R.string.library_empty_favorites),
+                description = stringResource(
+                    if (localRepo != null) R.string.library_empty_favorites_local else R.string.library_empty_favorites,
+                ),
                 actionLabel = stringResource(R.string.action_refresh),
                 onAction = { scope.launch { load(isRefresh = true) } },
             )
@@ -770,6 +938,16 @@ private fun FavoritesList(
                             track = track,
                             artUrl = repository.artUrl(track.artHash),
                             onClick = { onPlayTracks(tracks, idx) },
+                            onToggleFavorite = localRepo?.let { repo ->
+                                {
+                                    scope.launch {
+                                        val next = repo.toggleFavorite(track.id)
+                                        if (!next) {
+                                            tracks = tracks.filterNot { it.id == track.id }
+                                        }
+                                    }
+                                }
+                            },
                         )
                         if (idx < tracks.lastIndex) {
                             HorizontalDivider(
@@ -1228,10 +1406,19 @@ fun PlaylistDetailScreen(
                                 }
                             }
                             itemsIndexed(tracks, key = { i, t -> "${t.id}-$i" }) { idx, track ->
+                                val localRepo = repository as? LocalLibraryRepository
                                 TrackListRow(
                                     track = track,
                                     artUrl = repository.artUrl(track.artHash),
                                     onClick = { onPlayTracks(tracks, idx) },
+                                    onRemoveFromPlaylist = localRepo?.let { repo ->
+                                        {
+                                            kotlinx.coroutines.MainScope().launch {
+                                                repo.removeTrackFromPlaylist(playlistId, track.id)
+                                                retryEpoch++
+                                            }
+                                        }
+                                    },
                                 )
                                 if (idx < tracks.lastIndex) {
                                     HorizontalDivider(
@@ -1452,6 +1639,9 @@ fun TrackListRow(
     artUrl: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onToggleFavorite: (() -> Unit)? = null,
+    onAddToPlaylist: (() -> Unit)? = null,
+    onRemoveFromPlaylist: (() -> Unit)? = null,
 ) {
     ListItem(
         modifier = modifier
@@ -1482,16 +1672,169 @@ fun TrackListRow(
             )
         },
         trailingContent = {
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                TrackFormatBadge(track = track)
-                Text(
-                    text = formatDuration(track.durationMs),
-                    style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    TrackFormatBadge(track = track)
+                    Text(
+                        text = formatDuration(track.durationMs),
+                        style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (onToggleFavorite != null) {
+                    IconButton(onClick = onToggleFavorite) {
+                        Icon(
+                            imageVector = if (track.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            contentDescription = stringResource(
+                                if (track.isFavorite) R.string.favorite_remove else R.string.favorite_add,
+                            ),
+                            tint = if (track.isFavorite) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                if (onAddToPlaylist != null) {
+                    IconButton(onClick = onAddToPlaylist) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                            contentDescription = stringResource(R.string.playlist_add_track),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                if (onRemoveFromPlaylist != null) {
+                    IconButton(onClick = onRemoveFromPlaylist) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = stringResource(R.string.playlist_remove_track),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun PlaylistNameDialog(
+    title: String,
+    initialName: String,
+    confirmLabel: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by remember(initialName) { mutableStateOf(initialName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text(stringResource(R.string.playlist_name_hint)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val trimmed = name.trim()
+                    if (trimmed.isNotEmpty()) onConfirm(trimmed)
+                },
+                enabled = name.isNotBlank(),
+            ) {
+                Text(confirmLabel)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun AddToPlaylistDialog(
+    track: TrackDto,
+    localRepository: LocalLibraryRepository,
+    onDismiss: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var playlists by remember { mutableStateOf<List<PlaylistDto>>(emptyList()) }
+    var newName by remember { mutableStateOf("") }
+
+    LaunchedEffect(localRepository) {
+        playlists = runCatching { localRepository.playlists() }.getOrDefault(emptyList())
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = { Text(stringResource(R.string.playlist_add_track)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                playlists.forEach { pl ->
+                    ListItem(
+                        modifier = Modifier.clickable {
+                            scope.launch {
+                                localRepository.addTrackToPlaylist(pl.id, track.id)
+                                onDismiss()
+                            }
+                        },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        leadingContent = {
+                            Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null)
+                        },
+                        headlineContent = { Text(pl.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = {
+                            Text(pluralStringResource(R.plurals.track_count, pl.itemCount, pl.itemCount))
+                        },
+                    )
+                }
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    label = { Text(stringResource(R.string.playlist_create_new_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
                 )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val trimmed = newName.trim()
+                    if (trimmed.isNotEmpty()) {
+                        scope.launch {
+                            localRepository.createPlaylist(trimmed, listOf(track.id))
+                            onDismiss()
+                        }
+                    }
+                },
+                enabled = newName.isNotBlank(),
+            ) {
+                Text(stringResource(R.string.action_create))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
             }
         },
     )

@@ -233,4 +233,64 @@
     <string name="settings_updates_error_rate_limit">Đã đạt giới hạn truy vấn GitHub API. Hãy thử lại sau hoặc mở GitHub.</string>
     <string name="settings_updates_error_generic">Không thể kiểm tra cập nhật lúc này.</string>
     <string name="settings_updates_download_failed">Tải xuống thất bại. Hãy thử lại hoặc mở trên GitHub.</string>
+
+    <string name="favorite_add">Thêm vào Yêu thích</string>
+    <string name="favorite_remove">Xoá khỏi Yêu thích</string>
+    <string name="action_save">Lưu</string>
+    <string name="action_create">Tạo</string>
+    <string name="action_delete">Xoá</string>
+    <string name="action_more">Tuỳ chọn</string>
+
+    <string name="queue_action_shuffle">Trộn hàng chờ</string>
+    <string name="queue_action_clear">Xoá hết</string>
+    <string name="queue_action_save_playlist">Lưu thành Playlist</string>
+    <string name="queue_save_playlist_title">Lưu hàng chờ thành Playlist</string>
+
+    <string name="playlist_name_hint">Tên playlist</string>
+    <string name="playlist_create_title">Playlist mới</string>
+    <string name="playlist_rename_title">Đổi tên Playlist</string>
+    <string name="playlist_delete_title">Xoá “%1$s”?</string>
+    <string name="playlist_delete_body">Playlist sẽ bị xoá. Tệp nhạc trên máy vẫn được giữ nguyên.</string>
+    <string name="playlist_create_action">Tạo Playlist</string>
+    <string name="playlist_rename_action">Đổi tên</string>
+    <string name="playlist_add_track">Thêm vào playlist</string>
+    <string name="playlist_remove_track">Xoá khỏi playlist</string>
+    <string name="playlist_create_new_hint">Hoặc tạo playlist mới…</string>
+    <string name="playlist_saved_snackbar">Đã lưu playlist “%1$s”</string>
+    <string name="library_empty_playlists_local">Chưa có playlist nào. Hãy tạo mới hoặc lưu từ hàng chờ phát.</string>
+    <string name="library_empty_favorites_local">Chưa có bài hát yêu thích. Chạm biểu tượng trái tim để thêm.</string>
+
+    <string name="sleep_timer_title">Hẹn giờ tắt nhạc</string>
+    <string name="sleep_timer_off">Tắt</string>
+    <string name="sleep_timer_minutes">%1$d phút</string>
+    <string name="sleep_timer_end_of_track">Hết bài hiện tại</string>
+    <string name="sleep_timer_end_of_track_short">Hết bài</string>
+    <string name="sleep_timer_active_remaining">Tạm dừng sau %1$s</string>
+    <string name="sleep_timer_active_end_of_track">Tạm dừng khi hết bài</string>
+
+    <string name="history_stats_title">Lịch sử nghe &amp; Thống kê</string>
+    <string name="history_stats_subtitle">Tổng lượt phát, bài hát &amp; nghệ sĩ nghe nhiều, lịch sử gần đây</string>
+    <string name="history_empty_title">Chưa có lịch sử nghe nhạc</string>
+    <string name="history_empty_body">Phát bất kỳ bài hát nào ít nhất 10 giây để ghi vào lịch sử nghe.</string>
+    <string name="history_action_clear">Xoá lịch sử</string>
+    <string name="history_clear_dialog_title">Xoá lịch sử nghe nhạc?</string>
+    <string name="history_clear_dialog_body">Toàn bộ lượt phát và thống kê nghe nhạc sẽ bị xoá khỏi thiết bị.</string>
+    <string name="history_recent_section">Nghe gần đây</string>
+    <string name="stats_total_plays">Tổng lượt phát</string>
+    <string name="stats_listening_time">Thời gian nghe</string>
+    <string name="stats_top_tracks">Bài hát nghe nhiều</string>
+    <string name="stats_top_artists">Nghệ sĩ nghe nhiều</string>
+    <plurals name="play_count">
+        <item quantity="one">%1$d lượt</item>
+        <item quantity="other">%1$d lượt</item>
+    </plurals>
+
+    <string name="settings_section_appearance">Giao diện &amp; Ngôn ngữ</string>
+    <string name="settings_now_playing_style">Kiểu màn hình Đang phát</string>
+    <string name="settings_style_vinyl">Đĩa than Vinyl</string>
+    <string name="settings_style_cover">Bìa Album</string>
+    <string name="settings_fog_backdrop">Nền sương mù</string>
+    <string name="settings_fog_backdrop_body">Hiệu ứng sương mù chuyển động theo màu bìa album</string>
+    <string name="settings_language">Ngôn ngữ</string>
+    <string name="settings_language_system">Hệ thống</string>
 </resources>
