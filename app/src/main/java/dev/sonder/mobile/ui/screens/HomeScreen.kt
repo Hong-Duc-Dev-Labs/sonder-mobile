@@ -522,8 +522,8 @@ private fun CarouselItemScope.CarouselAlbumCard(
     val artistText = album.artist ?: stringResource(R.string.unknown_artist)
     val description = stringResource(R.string.album_card_description, album.title, artistText)
     val labelAlpha = HomeCarouselLayout.metadataAlpha(
-        currentSizePx = carouselItemInfo.size,
-        maxSizePx = carouselItemInfo.maxSize,
+        currentSizePx = carouselItemDrawInfo.size,
+        maxSizePx = carouselItemDrawInfo.maxSize,
     )
 
     Box(
