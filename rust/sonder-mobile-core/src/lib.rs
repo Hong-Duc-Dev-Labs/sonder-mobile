@@ -1,6 +1,7 @@
 mod decoder;
 mod dsp;
 mod probe;
+mod progressive;
 mod usb_sink;
 
 use std::fs::File;
@@ -10,7 +11,8 @@ pub use dsp::{
     ApoParseResult, CrossfeedPresetKind, DspConfig, PeqBandConfig, PeqBandKind, ReplayGainMode,
     TrackReplayGain, export_equalizer_apo, parse_equalizer_apo,
 };
-pub use usb_sink::UsbDirectAudioSink;
+pub use progressive::ProgressiveStreamControl;
+pub use usb_sink::{UsbDirectAudioSink, UsbDirectPlayer, UsbDirectPlayerStatus};
 
 uniffi::setup_scaffolding!();
 

@@ -1,10 +1,11 @@
 use std::fs::File;
 use std::sync::{Arc, Mutex};
 
-use sonder_decode::{SourceDecoder, TrackFormat};
+use sonder_decode::{ReadSeek, SourceDecoder, TrackFormat};
 use sonder_dsp::{DSD_PCM_RATES, DsdToPcm, StreamFormat};
 
 use crate::dsp::{DspChain, DspConfig, TrackReplayGain};
+use crate::progressive::{ProgressiveFile, ProgressiveStreamControl};
 use crate::{CoreError, DecoderFormatInfo, dup_fd_to_file};
 
 struct DecoderInner {
@@ -37,13 +38,27 @@ impl RustAudioDecoder {
     #[uniffi::constructor]
     pub fn open_fd(fd: i32, ext_hint: String) -> Result<Arc<Self>, CoreError> {
         let file = dup_fd_to_file(fd)?;
-        Self::open_file(file, &ext_hint)
+        let byte_len = file.metadata().ok().map(|m| m.len());
+        Self::open_reader(Box::new(file), byte_len, &ext_hint)
     }
 
     #[uniffi::constructor]
     pub fn open_path(path: String, ext_hint: String) -> Result<Arc<Self>, CoreError> {
         let file = File::open(&path).map_err(|e| CoreError::Io(e.to_string()))?;
-        Self::open_file(file, &ext_hint)
+        let byte_len = file.metadata().ok().map(|m| m.len());
+        Self::open_reader(Box::new(file), byte_len, &ext_hint)
+    }
+
+    #[uniffi::constructor]
+    pub fn open_progressive_path(
+        path: String,
+        ext_hint: String,
+        control: Arc<ProgressiveStreamControl>,
+    ) -> Result<Arc<Self>, CoreError> {
+        let file = File::open(&path).map_err(|e| CoreError::Io(e.to_string()))?;
+        let byte_len = control.content_length();
+        let reader = ProgressiveFile::new(file, control);
+        Self::open_reader(Box::new(reader), byte_len, &ext_hint)
     }
 
     pub fn format_info(&self) -> DecoderFormatInfo {
@@ -75,30 +90,8 @@ impl RustAudioDecoder {
     ///
     /// Returns an empty vector at end-of-stream.
     pub fn read_pcm_bytes(&self, target_bits: u32, max_frames: u32) -> Result<Vec<u8>, CoreError> {
-        let mut g = self.inner.lock().unwrap();
-        let channels = usize::from(g.channels.max(1));
-        let want_samples = usize::try_from(max_frames).unwrap_or(4096).saturating_mul(channels);
-        if want_samples == 0 {
-            return Ok(Vec::new());
-        }
-
-        while g.pending_offset >= g.pending_i32.len() {
-            if !fill_next_block(&mut g)? {
-                return Ok(Vec::new());
-            }
-            if !g.dsp_chain.is_bypassed() {
-                let mut block = std::mem::take(&mut g.pending_i32);
-                g.dsp_chain.process_i32_in_place(&mut block, channels);
-                g.pending_i32 = block;
-            }
-        }
-
-        let avail = g.pending_i32.len() - g.pending_offset;
-        let take_samples = avail.min(want_samples);
-        let slice = &g.pending_i32[g.pending_offset..g.pending_offset + take_samples];
-        let out = pack_i32_samples(slice, target_bits);
-        g.pending_offset += take_samples;
-        g.output_frames_read += (take_samples / channels) as u64;
+        let mut out = Vec::new();
+        self.read_pcm_into(target_bits, max_frames, &mut out)?;
         Ok(out)
     }
 
@@ -150,12 +143,49 @@ impl RustAudioDecoder {
 }
 
 impl RustAudioDecoder {
-    fn open_file(file: File, ext_hint: &str) -> Result<Arc<Self>, CoreError> {
-        let byte_len = file.metadata().ok().map(|m| m.len());
+    pub(crate) fn read_pcm_into(
+        &self,
+        target_bits: u32,
+        max_frames: u32,
+        out: &mut Vec<u8>,
+    ) -> Result<usize, CoreError> {
+        out.clear();
+        let mut g = self.inner.lock().unwrap();
+        let channels = usize::from(g.channels.max(1));
+        let want_samples = usize::try_from(max_frames).unwrap_or(4096).saturating_mul(channels);
+        if want_samples == 0 {
+            return Ok(0);
+        }
+
+        while g.pending_offset >= g.pending_i32.len() {
+            if !fill_next_block(&mut g)? {
+                return Ok(0);
+            }
+            if !g.dsp_chain.is_bypassed() {
+                let mut block = std::mem::take(&mut g.pending_i32);
+                g.dsp_chain.process_i32_in_place(&mut block, channels);
+                g.pending_i32 = block;
+            }
+        }
+
+        let avail = g.pending_i32.len() - g.pending_offset;
+        let take_samples = avail.min(want_samples);
+        let slice = &g.pending_i32[g.pending_offset..g.pending_offset + take_samples];
+        pack_i32_samples_into(slice, target_bits, out);
+        g.pending_offset += take_samples;
+        g.output_frames_read += (take_samples / channels) as u64;
+        Ok(out.len())
+    }
+
+    fn open_reader(
+        source: Box<dyn ReadSeek>,
+        byte_len: Option<u64>,
+        ext_hint: &str,
+    ) -> Result<Arc<Self>, CoreError> {
         let ext = ext_hint.trim().trim_start_matches('.').to_ascii_lowercase();
         let ext_opt = if ext.is_empty() { None } else { Some(ext.as_str()) };
 
-        let decoder = SourceDecoder::open_source(Box::new(file), byte_len, ext_opt)
+        let decoder = SourceDecoder::open_source(source, byte_len, ext_opt)
             .map_err(|e| CoreError::Decode(e.to_string()))?;
 
         let (source_rate, output_rate, bit_depth, channels, is_dsd, duration_ms, dsd_to_pcm) =
@@ -245,41 +275,37 @@ fn fill_next_block(g: &mut DecoderInner) -> Result<bool, CoreError> {
     }
 }
 
-fn pack_i32_samples(samples: &[i32], target_bits: u32) -> Vec<u8> {
+fn pack_i32_samples_into(samples: &[i32], target_bits: u32, out: &mut Vec<u8>) {
     match target_bits {
         16 => {
-            let mut out = Vec::with_capacity(samples.len() * 2);
+            out.reserve(samples.len() * 2);
             for &s in samples {
                 let v = (s >> 16) as i16;
                 out.extend_from_slice(&v.to_le_bytes());
             }
-            out
         }
         24 => {
-            let mut out = Vec::with_capacity(samples.len() * 3);
+            out.reserve(samples.len() * 3);
             for &s in samples {
                 let shifted = s >> 8;
                 let b = shifted.to_le_bytes();
                 out.extend_from_slice(&b[0..3]);
             }
-            out
         }
         32 => {
-            let mut out = Vec::with_capacity(samples.len() * 4);
+            out.reserve(samples.len() * 4);
             for &s in samples {
                 out.extend_from_slice(&s.to_le_bytes());
             }
-            out
         }
         _ => {
             // IEEE float32 LE
-            let mut out = Vec::with_capacity(samples.len() * 4);
+            out.reserve(samples.len() * 4);
             let scale = 1.0f32 / 2_147_483_648.0f32;
             for &s in samples {
                 let f = (s as f32) * scale;
                 out.extend_from_slice(&f.to_le_bytes());
             }
-            out
         }
     }
 }

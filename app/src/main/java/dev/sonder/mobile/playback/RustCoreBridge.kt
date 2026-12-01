@@ -2,8 +2,10 @@ package dev.sonder.mobile.playback
 
 import uniffi.sonder_mobile_core.ApoParseResult
 import uniffi.sonder_mobile_core.LocalAudioMeta
+import uniffi.sonder_mobile_core.ProgressiveStreamControl
 import uniffi.sonder_mobile_core.RustAudioDecoder
 import uniffi.sonder_mobile_core.UsbDirectAudioSink
+import uniffi.sonder_mobile_core.UsbDirectPlayer
 import uniffi.sonder_mobile_core.exportEqualizerApo
 import uniffi.sonder_mobile_core.parseEqualizerApo
 import uniffi.sonder_mobile_core.probeAudioFd
@@ -35,6 +37,41 @@ object RustCoreBridge {
     fun openDecoderPath(path: String, extHint: String): RustAudioDecoder? {
         if (!isAvailable) return null
         return runCatching { RustAudioDecoder.openPath(path, extHint) }.getOrNull()
+    }
+
+    fun createProgressiveControl(contentLength: Long?): ProgressiveStreamControl? {
+        if (!isAvailable) return null
+        return runCatching {
+            ProgressiveStreamControl(contentLength?.takeIf { it >= 0L }?.toULong())
+        }.getOrNull()
+    }
+
+    fun openDecoderProgressivePath(
+        path: String,
+        extHint: String,
+        control: ProgressiveStreamControl,
+    ): RustAudioDecoder? {
+        if (!isAvailable) return null
+        return runCatching {
+            RustAudioDecoder.openProgressivePath(path, extHint, control)
+        }.getOrNull()
+    }
+
+    fun startUsbDirectPlayer(
+        decoder: RustAudioDecoder,
+        sink: UsbDirectAudioSink,
+        targetBits: Int,
+        initialPaused: Boolean,
+    ): UsbDirectPlayer? {
+        if (!isAvailable) return null
+        return runCatching {
+            UsbDirectPlayer.start(
+                decoder = decoder,
+                sink = sink,
+                targetBits = targetBits.toUInt(),
+                initialPaused = initialPaused,
+            )
+        }.getOrNull()
     }
 
     fun openUsbDirectSink(
