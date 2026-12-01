@@ -1,5 +1,6 @@
 package dev.sonder.mobile.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,18 +10,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -29,8 +25,6 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -41,21 +35,32 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.carousel.CarouselItemScope
+import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
+import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,6 +79,7 @@ import dev.sonder.mobile.ui.components.SonderGroupedListContainer
 import dev.sonder.mobile.ui.components.SonderLoadingState
 import dev.sonder.mobile.ui.components.SonderPullToRefreshBox
 import dev.sonder.mobile.ui.theme.SonderFiguresStyle
+import dev.sonder.mobile.ui.theme.SonderTokens
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.util.Calendar
@@ -198,7 +204,9 @@ fun HomeScreen(
         ) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val isWide = maxWidth >= 600.dp
-                val shelfCardWidth = if (isWide) 176.dp else 156.dp
+                val carouselMetrics = remember(maxWidth) {
+                    HomeCarouselLayout.computeMetrics(maxWidth.value)
+                }
 
                 LazyColumn(
                     modifier = Modifier
@@ -253,24 +261,24 @@ fun HomeScreen(
                                 )
                             }
                         } else {
-                            if (data.recentAlbums.isNotEmpty()) {
+                            if (HomeCarouselLayout.shouldRenderCarousel(data.recentAlbums.size)) {
                                 item {
-                                    AlbumShelf(
+                                    HeroAlbumCarousel(
                                         title = stringResource(R.string.section_recently_played),
                                         albums = data.recentAlbums,
-                                        cardWidth = shelfCardWidth,
+                                        metrics = carouselMetrics,
                                         artUrlOf = { repository.artUrl(it) },
                                         onOpenAlbum = onOpenAlbum,
                                     )
                                 }
                             }
 
-                            if (data.recentlyAddedAlbums.isNotEmpty()) {
+                            if (HomeCarouselLayout.shouldRenderCarousel(data.recentlyAddedAlbums.size)) {
                                 item {
-                                    AlbumShelf(
+                                    UncontainedAlbumCarousel(
                                         title = stringResource(R.string.section_recently_added),
                                         albums = data.recentlyAddedAlbums,
-                                        cardWidth = shelfCardWidth,
+                                        metrics = carouselMetrics,
                                         artUrlOf = { repository.artUrl(it) },
                                         onOpenAlbum = onOpenAlbum,
                                     )
@@ -418,59 +426,172 @@ private fun PlaylistsSection(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AlbumShelf(
+private fun HeroAlbumCarousel(
     title: String,
     albums: List<AlbumDto>,
-    cardWidth: androidx.compose.ui.unit.Dp,
+    metrics: HomeCarouselMetrics,
     artUrlOf: (String?) -> String?,
     onOpenAlbum: (Long) -> Unit,
 ) {
+    if (!HomeCarouselLayout.shouldRenderCarousel(albums.size)) return
+    val latestCount by rememberUpdatedState(albums.size)
+    val carouselState = rememberCarouselState(initialItem = 0) { latestCount }
+    val itemShape = MaterialTheme.shapes.extraLarge
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 18.dp),
+            modifier = Modifier.padding(horizontal = metrics.horizontalPaddingDp.dp),
         )
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            items(albums, key = { it.id }) { album ->
-                ElevatedCard(
-                    onClick = { onOpenAlbum(album.id) },
-                    modifier = Modifier.width(cardWidth),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.elevatedCardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
+        HorizontalMultiBrowseCarousel(
+            state = carouselState,
+            preferredItemWidth = metrics.heroMaxItemWidthDp.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(metrics.heroHeightDp.dp),
+            itemSpacing = metrics.itemSpacingDp.dp,
+            contentPadding = PaddingValues(horizontal = metrics.horizontalPaddingDp.dp),
+        ) { index ->
+            val album = albums.getOrNull(index) ?: return@HorizontalMultiBrowseCarousel
+            CarouselAlbumCard(
+                album = album,
+                artUrl = artUrlOf(album.artHash),
+                shape = itemShape,
+                isHero = true,
+                onClick = { onOpenAlbum(album.id) },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UncontainedAlbumCarousel(
+    title: String,
+    albums: List<AlbumDto>,
+    metrics: HomeCarouselMetrics,
+    artUrlOf: (String?) -> String?,
+    onOpenAlbum: (Long) -> Unit,
+) {
+    if (!HomeCarouselLayout.shouldRenderCarousel(albums.size)) return
+    val latestCount by rememberUpdatedState(albums.size)
+    val carouselState = rememberCarouselState(initialItem = 0) { latestCount }
+    val itemShape = MaterialTheme.shapes.large
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = metrics.horizontalPaddingDp.dp),
+        )
+        HorizontalUncontainedCarousel(
+            state = carouselState,
+            itemWidth = metrics.shelfPreferredItemWidthDp.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(metrics.shelfHeightDp.dp),
+            itemSpacing = metrics.itemSpacingDp.dp,
+            contentPadding = PaddingValues(horizontal = metrics.horizontalPaddingDp.dp),
+        ) { index ->
+            val album = albums.getOrNull(index) ?: return@HorizontalUncontainedCarousel
+            CarouselAlbumCard(
+                album = album,
+                artUrl = artUrlOf(album.artHash),
+                shape = itemShape,
+                isHero = false,
+                onClick = { onOpenAlbum(album.id) },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CarouselItemScope.CarouselAlbumCard(
+    album: AlbumDto,
+    artUrl: String?,
+    shape: Shape,
+    isHero: Boolean,
+    onClick: () -> Unit,
+) {
+    val artistText = album.artist ?: stringResource(R.string.unknown_artist)
+    val description = stringResource(R.string.album_card_description, album.title, artistText)
+    val labelAlpha = HomeCarouselLayout.metadataAlpha(
+        currentSizePx = carouselItemInfo.size,
+        maxSizePx = carouselItemInfo.maxSize,
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .maskClip(shape)
+            .maskBorder(
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = shape,
+            )
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) {
+                contentDescription = description
+                role = Role.Button
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (artUrl != null) {
+            AsyncImage(
+                model = artUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Default.MusicNote,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(if (isHero) 40.dp else 32.dp),
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.Black.copy(alpha = 0.55f),
+                            Color.Black.copy(alpha = 0.88f),
+                        ),
                     ),
-                    elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
-                ) {
-                    Column(modifier = Modifier.padding(8.dp)) {
-                        CoverArtBox(
-                            artUrl = artUrlOf(album.artHash),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(1f),
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = album.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = album.artist ?: stringResource(R.string.unknown_artist),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+                )
+                .padding(
+                    horizontal = if (isHero) 16.dp else 12.dp,
+                    vertical = if (isHero) 14.dp else 10.dp,
+                )
+                .graphicsLayer { alpha = labelAlpha },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = album.title,
+                    style = if (isHero) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                    color = SonderTokens.Ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = artistText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SonderTokens.Ink2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

@@ -72,6 +72,7 @@
 
     <string name="section_recently_played">Recently Played</string>
     <string name="section_recently_added">Recently Added</string>
+    <string name="album_card_description">%1$s by %2$s</string>
     <string name="section_favorites">Favorites</string>
     <string name="section_playlists">Playlists</string>
     <string name="unknown_artist">Unknown Artist</string>
