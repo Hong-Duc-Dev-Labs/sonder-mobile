@@ -10,6 +10,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
@@ -20,6 +21,10 @@ class HybridPlaybackBackend(context: Context) : PlaybackBackend {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val media3 = Media3PlaybackBackend(context)
     private val rust = RustPlaybackBackend(context)
+    private val sleepTimerController = SleepTimerController(
+        scope = scope,
+        onPausePlayback = { pause() },
+    )
 
     private val _state = MutableStateFlow(PlaybackState())
     override val state: StateFlow<PlaybackState> = _state.asStateFlow()
@@ -34,7 +39,10 @@ class HybridPlaybackBackend(context: Context) : PlaybackBackend {
     private fun attachCollector(backend: PlaybackBackend) {
         forwardJob?.cancel()
         forwardJob = scope.launch {
-            backend.state.collect { _state.value = it }
+            combine(backend.state, sleepTimerController.state) { backendState, timerState ->
+                sleepTimerController.onPlaybackStateObserved(backendState)
+                backendState.copy(sleepTimer = timerState)
+            }.collect { _state.value = it }
         }
     }
 
@@ -76,6 +84,22 @@ class HybridPlaybackBackend(context: Context) : PlaybackBackend {
     override fun jumpToIndex(index: Int) = active().jumpToIndex(index)
     override fun removeFromQueue(index: Int) = active().removeFromQueue(index)
     override fun moveQueueItem(fromIndex: Int, toIndex: Int) = active().moveQueueItem(fromIndex, toIndex)
+    override fun shuffleQueue() = active().shuffleQueue()
+    override fun clearQueue() = active().clearQueue()
+
+    override fun setSleepTimer(option: SleepTimerOption) {
+        val current = _state.value
+        sleepTimerController.setOption(
+            option = option,
+            currentTrackId = current.currentTrack?.id,
+            currentIndex = current.currentIndex,
+        )
+    }
+
+    override fun updateTrackFavorite(trackId: Long, isFavorite: Boolean) {
+        media3.updateTrackFavorite(trackId, isFavorite)
+        rust.updateTrackFavorite(trackId, isFavorite)
+    }
 
     override fun selectAudioOutput(deviceId: Int?) {
         media3.selectAudioOutput(deviceId)
@@ -104,6 +128,7 @@ class HybridPlaybackBackend(context: Context) : PlaybackBackend {
 
     override fun release() {
         forwardJob?.cancel()
+        sleepTimerController.cancel()
         SonderPlaybackService.setActiveRustBackend(null)
         media3.release()
         rust.release()

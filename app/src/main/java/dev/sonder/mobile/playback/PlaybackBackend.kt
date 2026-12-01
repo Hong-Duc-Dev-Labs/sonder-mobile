@@ -76,6 +76,7 @@ data class PlaybackState(
     val usbDirectDacName: String? = null,
     val usbDirectActive: Boolean = false,
     val dspSettings: DspSettings = DspSettings(),
+    val sleepTimer: SleepTimerState = SleepTimerState(),
 ) {
     val currentTrack: TrackDto?
         get() = queue.getOrNull(currentIndex)
@@ -106,6 +107,10 @@ interface PlaybackBackend {
     fun jumpToIndex(index: Int)
     fun removeFromQueue(index: Int)
     fun moveQueueItem(fromIndex: Int, toIndex: Int)
+    fun shuffleQueue() {}
+    fun clearQueue() {}
+    fun setSleepTimer(option: SleepTimerOption) {}
+    fun updateTrackFavorite(trackId: Long, isFavorite: Boolean) {}
     fun selectAudioOutput(deviceId: Int?)
     fun setUsbDirectEnabled(enabled: Boolean) {}
     fun requestUsbDirectPermission() {}
@@ -345,3 +350,17 @@ fun formatRate(rateHz: Int): String =
     } else {
         "$rateHz Hz"
     }
+
+/**
+ * Shuffles [queue] while keeping the track at [currentIndex] at index 0.
+ */
+fun shuffleQueueKeepingCurrent(
+    queue: List<TrackDto>,
+    currentIndex: Int,
+    random: kotlin.random.Random = kotlin.random.Random.Default,
+): List<TrackDto> {
+    if (queue.size <= 1 || currentIndex !in queue.indices) return queue
+    val current = queue[currentIndex]
+    val rest = queue.filterIndexed { idx, _ -> idx != currentIndex }.shuffled(random)
+    return listOf(current) + rest
+}

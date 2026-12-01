@@ -4,11 +4,14 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,9 +25,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Image
@@ -40,15 +44,23 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +68,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -64,11 +77,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.sonder.mobile.R
 import dev.sonder.mobile.data.LibraryRepository
+import dev.sonder.mobile.data.NowPlayingStyle
 import dev.sonder.mobile.data.TrackDto
 import dev.sonder.mobile.playback.DspSettings
 import dev.sonder.mobile.playback.PlaybackBackend
 import dev.sonder.mobile.playback.PlaybackState
 import dev.sonder.mobile.playback.RepeatModeSetting
+import dev.sonder.mobile.playback.SleepTimerOption
+import dev.sonder.mobile.playback.SleepTimerState
 import dev.sonder.mobile.playback.formatRate
 import dev.sonder.mobile.ui.screens.formatDuration
 import dev.sonder.mobile.ui.theme.SonderFiguresStyle
@@ -87,15 +103,26 @@ fun NowPlayingSheet(
     backend: PlaybackBackend,
     onDismiss: () -> Unit,
     onUpdateDspSettings: (DspSettings) -> Unit = { backend.setDspSettings(it) },
+    nowPlayingStyle: NowPlayingStyle = NowPlayingStyle.VinylTurntable,
+    onNowPlayingStyleChange: ((NowPlayingStyle) -> Unit)? = null,
+    fogBackdropEnabled: Boolean = true,
+    onToggleFavorite: ((TrackDto) -> Unit)? = null,
+    onSaveQueueAsPlaylist: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val track = playback.currentTrack ?: return
     val reduced = rememberReducedMotion()
-    var showVinyl by remember { mutableStateOf(true) }
+    var showVinyl by remember(nowPlayingStyle) {
+        mutableStateOf(nowPlayingStyle == NowPlayingStyle.VinylTurntable)
+    }
+    LaunchedEffect(nowPlayingStyle) {
+        showVinyl = nowPlayingStyle == NowPlayingStyle.VinylTurntable
+    }
     var showLyrics by remember { mutableStateOf(false) }
     var showSignalPath by remember { mutableStateOf(false) }
     var showDsp by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
+    var showSleepTimer by remember { mutableStateOf(false) }
 
     var scrubbing by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableFloatStateOf(0f) }
@@ -119,11 +146,15 @@ fun NowPlayingSheet(
     )
 
     Box(modifier = modifier.fillMaxSize()) {
-        AmbientBackdrop(
-            artColors = track.artColors,
-            isPlaying = playback.isPlaying,
-            strength = 0.92f,
-        )
+        if (fogBackdropEnabled) {
+            AmbientBackdrop(
+                artColors = track.artColors,
+                isPlaying = playback.isPlaying,
+                strength = 0.92f,
+            )
+        } else {
+            Box(modifier = Modifier.fillMaxSize().background(SonderTokens.Canvas))
+        }
 
         BoxWithConstraints(
             modifier = Modifier
@@ -168,7 +199,12 @@ fun NowPlayingSheet(
                         NowPlayingTopBar(
                             showVinyl = showVinyl,
                             onDismiss = onDismiss,
-                            onToggleVinyl = { showVinyl = it },
+                            onToggleVinyl = { next ->
+                                showVinyl = next
+                                onNowPlayingStyleChange?.invoke(
+                                    if (next) NowPlayingStyle.VinylTurntable else NowPlayingStyle.AlbumCover,
+                                )
+                            },
                         )
 
                         NowPlayingControlsPanel(
@@ -182,7 +218,9 @@ fun NowPlayingSheet(
                             onToggleLyrics = { showLyrics = it },
                             onOpenSignalPath = { showSignalPath = true },
                             onOpenDsp = { showDsp = true },
+                            onOpenSleepTimer = { showSleepTimer = true },
                             onOpenQueue = { showQueue = true },
+                            onToggleFavorite = onToggleFavorite?.let { cb -> { cb(track) } },
                             onSeekFraction = { target ->
                                 backend.seekTo((target * durationMs).toLong())
                                 scrubbing = false
@@ -204,7 +242,12 @@ fun NowPlayingSheet(
                     NowPlayingTopBar(
                         showVinyl = showVinyl,
                         onDismiss = onDismiss,
-                        onToggleVinyl = { showVinyl = it },
+                        onToggleVinyl = { next ->
+                            showVinyl = next
+                            onNowPlayingStyleChange?.invoke(
+                                if (next) NowPlayingStyle.VinylTurntable else NowPlayingStyle.AlbumCover,
+                            )
+                        },
                         modifier = Modifier.widthIn(max = 600.dp),
                     )
 
@@ -237,7 +280,9 @@ fun NowPlayingSheet(
                         onToggleLyrics = { showLyrics = it },
                         onOpenSignalPath = { showSignalPath = true },
                         onOpenDsp = { showDsp = true },
+                        onOpenSleepTimer = { showSleepTimer = true },
                         onOpenQueue = { showQueue = true },
+                        onToggleFavorite = onToggleFavorite?.let { cb -> { cb(track) } },
                         onSeekFraction = { target ->
                             backend.seekTo((target * durationMs).toLong())
                             scrubbing = false
@@ -287,7 +332,21 @@ fun NowPlayingSheet(
                 },
                 onMove = { from, to -> backend.moveQueueItem(from, to) },
                 onRemove = { idx -> backend.removeFromQueue(idx) },
+                onShuffleQueue = { backend.shuffleQueue() },
+                onClearQueue = { backend.clearQueue() },
+                onSaveAsPlaylist = onSaveQueueAsPlaylist,
                 onDismiss = { showQueue = false },
+            )
+        }
+
+        if (showSleepTimer) {
+            SleepTimerSheet(
+                sleepTimer = playback.sleepTimer,
+                onSelectOption = { option ->
+                    backend.setSleepTimer(option)
+                    showSleepTimer = false
+                },
+                onDismiss = { showSleepTimer = false },
             )
         }
     }
@@ -384,7 +443,9 @@ private fun NowPlayingControlsPanel(
     onToggleLyrics: (Boolean) -> Unit,
     onOpenSignalPath: () -> Unit,
     onOpenDsp: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
     onOpenQueue: () -> Unit,
+    onToggleFavorite: (() -> Unit)?,
     onSeekFraction: (Float) -> Unit,
     onScrubbingChange: (Boolean, Float) -> Unit,
     backend: PlaybackBackend,
@@ -423,19 +484,34 @@ private fun NowPlayingControlsPanel(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            // Read-only favorite indicator in v1 (sonder-server is strictly read-only on SQLite).
-            Icon(
-                imageVector = if (track.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                contentDescription = stringResource(
-                    if (track.isFavorite) R.string.favorite_marked else R.string.favorite_unmarked,
-                ),
-                tint = if (track.isFavorite) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.padding(start = 12.dp),
-            )
+            if (onToggleFavorite != null) {
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        imageVector = if (track.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        contentDescription = stringResource(
+                            if (track.isFavorite) R.string.favorite_remove else R.string.favorite_add,
+                        ),
+                        tint = if (track.isFavorite) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            } else {
+                Icon(
+                    imageVector = if (track.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    contentDescription = stringResource(
+                        if (track.isFavorite) R.string.favorite_marked else R.string.favorite_unmarked,
+                    ),
+                    tint = if (track.isFavorite) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.padding(start = 12.dp),
+                )
+            }
         }
 
         val formatBadge = if (track.isDsd) {
@@ -444,29 +520,65 @@ private fun NowPlayingControlsPanel(
             val depth = track.bitDepth?.let { "${it}-bit" } ?: "PCM"
             "${track.format.uppercase()} · $depth / ${formatRate(track.sampleRate)}"
         }
-        AssistChip(
-            onClick = onOpenSignalPath,
-            label = {
-                Text(
-                    text = formatBadge,
-                    style = SonderFiguresStyle.merge(MaterialTheme.typography.labelMedium),
-                    color = MaterialTheme.colorScheme.onSurface,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AssistChip(
+                onClick = onOpenSignalPath,
+                label = {
+                    Text(
+                        text = formatBadge,
+                        style = SonderFiguresStyle.merge(MaterialTheme.typography.labelMedium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                },
+                leadingIcon = {
+                    SignalPathStatusIcon(
+                        isBitPerfect = playback.signalPath.isBitPerfect,
+                        isLossless = playback.signalPath.isLossless,
+                        hasWarning = track.isDsd || !playback.signalPath.isBitPerfect,
+                    )
+                },
+                shape = CircleShape,
+                colors = AssistChipDefaults.assistChipColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                    labelColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            )
+            if (playback.sleepTimer.isActive) {
+                val timerLabel = if (playback.sleepTimer.option == SleepTimerOption.EndOfTrack) {
+                    stringResource(R.string.sleep_timer_end_of_track_short)
+                } else {
+                    formatDuration(playback.sleepTimer.remainingMs)
+                }
+                AssistChip(
+                    onClick = onOpenSleepTimer,
+                    label = {
+                        Text(
+                            text = timerLabel,
+                            style = SonderFiguresStyle.merge(MaterialTheme.typography.labelMedium),
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Bedtime,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    },
+                    shape = CircleShape,
+                    colors = AssistChipDefaults.assistChipColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                        labelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
                 )
-            },
-            leadingIcon = {
-                SignalPathStatusIcon(
-                    isBitPerfect = playback.signalPath.isBitPerfect,
-                    isLossless = playback.signalPath.isLossless,
-                    hasWarning = track.isDsd || !playback.signalPath.isBitPerfect,
-                )
-            },
-            shape = CircleShape,
-            colors = AssistChipDefaults.assistChipColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-                labelColor = MaterialTheme.colorScheme.onSurface,
-            ),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        )
+            }
+        }
 
         if (playback.errorMessage != null) {
             Surface(
@@ -668,6 +780,22 @@ private fun NowPlayingControlsPanel(
                 )
             }
             FilledTonalIconButton(
+                onClick = onOpenSleepTimer,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                    contentColor = if (playback.sleepTimer.isActive) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                ),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Bedtime,
+                    contentDescription = stringResource(R.string.sleep_timer_title),
+                )
+            }
+            FilledTonalIconButton(
                 onClick = onOpenQueue,
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
@@ -678,6 +806,87 @@ private fun NowPlayingControlsPanel(
                     imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                     contentDescription = stringResource(R.string.action_queue),
                 )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SleepTimerSheet(
+    sleepTimer: SleepTimerState,
+    onSelectOption: (SleepTimerOption) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.onSurfaceVariant) },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.sleep_timer_title),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            )
+            if (sleepTimer.isActive) {
+                val activeText = if (sleepTimer.option == SleepTimerOption.EndOfTrack) {
+                    stringResource(R.string.sleep_timer_active_end_of_track)
+                } else {
+                    stringResource(R.string.sleep_timer_active_remaining, formatDuration(sleepTimer.remainingMs))
+                }
+                Text(
+                    text = activeText,
+                    style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+                )
+            }
+            Spacer(Modifier.size(4.dp))
+            SleepTimerOption.entries.forEachIndexed { idx, option ->
+                val selected = sleepTimer.option == option
+                val label = when (option) {
+                    SleepTimerOption.Off -> stringResource(R.string.sleep_timer_off)
+                    SleepTimerOption.Min15 -> stringResource(R.string.sleep_timer_minutes, 15)
+                    SleepTimerOption.Min30 -> stringResource(R.string.sleep_timer_minutes, 30)
+                    SleepTimerOption.Min45 -> stringResource(R.string.sleep_timer_minutes, 45)
+                    SleepTimerOption.Min60 -> stringResource(R.string.sleep_timer_minutes, 60)
+                    SleepTimerOption.EndOfTrack -> stringResource(R.string.sleep_timer_end_of_track)
+                }
+                ListItem(
+                    modifier = Modifier.clickable { onSelectOption(option) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    headlineContent = {
+                        Text(
+                            text = label,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        )
+                    },
+                    trailingContent = if (selected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                )
+                if (idx < SleepTimerOption.entries.lastIndex) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
             }
         }
     }

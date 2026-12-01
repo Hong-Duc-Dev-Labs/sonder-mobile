@@ -26,6 +26,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Computer
@@ -35,6 +37,8 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
@@ -56,6 +60,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -78,9 +83,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.sonder.mobile.R
+import dev.sonder.mobile.data.AppLanguage
+import dev.sonder.mobile.data.AppPreferences
 import dev.sonder.mobile.data.DesktopConnectionReducer
 import dev.sonder.mobile.data.DesktopConnectionState
 import dev.sonder.mobile.data.DesktopReachability
+import dev.sonder.mobile.data.NowPlayingStyle
 import dev.sonder.mobile.data.local.LibrarySourceMode
 import dev.sonder.mobile.data.local.LocalRootEntity
 import dev.sonder.mobile.data.local.ScanProgressState
@@ -132,6 +140,11 @@ fun SettingsScreen(
     onScanMediaStore: () -> Unit = {},
     onRescanLocal: () -> Unit = {},
     onRemoveLocalRoot: (Long) -> Unit = {},
+    appPreferences: AppPreferences = AppPreferences(),
+    onNowPlayingStyleChange: (NowPlayingStyle) -> Unit = {},
+    onFogBackdropToggle: (Boolean) -> Unit = {},
+    onLanguageChange: (AppLanguage) -> Unit = {},
+    onOpenHistoryStats: () -> Unit = {},
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     var showForgetDialog by remember { mutableStateOf(false) }
@@ -492,11 +505,181 @@ fun SettingsScreen(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
+                            text = stringResource(R.string.settings_section_appearance),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        SonderGroupedListContainer {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Album,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.settings_now_playing_style),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                }
+                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                    NowPlayingStyle.entries.forEachIndexed { index, style ->
+                                        SegmentedButton(
+                                            selected = appPreferences.nowPlayingStyle == style,
+                                            onClick = { onNowPlayingStyleChange(style) },
+                                            shape = SegmentedButtonDefaults.itemShape(
+                                                index = index,
+                                                count = NowPlayingStyle.entries.size,
+                                            ),
+                                            label = {
+                                                Text(
+                                                    text = stringResource(
+                                                        if (style == NowPlayingStyle.VinylTurntable) {
+                                                            R.string.settings_style_vinyl
+                                                        } else {
+                                                            R.string.settings_style_cover
+                                                        },
+                                                    ),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                            ListItem(
+                                modifier = Modifier.clickable {
+                                    onFogBackdropToggle(!appPreferences.fogBackdropEnabled)
+                                },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                leadingContent = {
+                                    Icon(
+                                        imageVector = Icons.Default.BlurOn,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                    )
+                                },
+                                headlineContent = {
+                                    Text(
+                                        text = stringResource(R.string.settings_fog_backdrop),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                },
+                                supportingContent = {
+                                    Text(
+                                        text = stringResource(R.string.settings_fog_backdrop_body),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                },
+                                trailingContent = {
+                                    Switch(
+                                        checked = appPreferences.fogBackdropEnabled,
+                                        onCheckedChange = onFogBackdropToggle,
+                                    )
+                                },
+                            )
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Language,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.settings_language),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                }
+                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                    AppLanguage.entries.forEachIndexed { index, lang ->
+                                        SegmentedButton(
+                                            selected = appPreferences.language == lang,
+                                            onClick = { onLanguageChange(lang) },
+                                            shape = SegmentedButtonDefaults.itemShape(
+                                                index = index,
+                                                count = AppLanguage.entries.size,
+                                            ),
+                                            label = {
+                                                Text(
+                                                    text = when (lang) {
+                                                        AppLanguage.System -> stringResource(R.string.settings_language_system)
+                                                        AppLanguage.English -> "English"
+                                                        AppLanguage.Vietnamese -> "Tiếng Việt"
+                                                    },
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
                             text = stringResource(R.string.settings_section_player),
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         SonderGroupedListContainer {
+                            ListItem(
+                                modifier = Modifier.clickable(onClick = onOpenHistoryStats),
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                leadingContent = {
+                                    Icon(
+                                        imageVector = Icons.Default.History,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                },
+                                headlineContent = {
+                                    Text(
+                                        text = stringResource(R.string.history_stats_title),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                },
+                                supportingContent = {
+                                    Text(
+                                        text = stringResource(R.string.history_stats_subtitle),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                },
+                            )
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
                             ListItem(
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                 leadingContent = {

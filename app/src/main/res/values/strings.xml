@@ -235,4 +235,64 @@
     <string name="settings_updates_error_rate_limit">GitHub API rate limit reached. Try again later or open GitHub.</string>
     <string name="settings_updates_error_generic">Unable to check for updates right now.</string>
     <string name="settings_updates_download_failed">Download failed. Try again or open on GitHub.</string>
+
+    <string name="favorite_add">Add to Favorites</string>
+    <string name="favorite_remove">Remove from Favorites</string>
+    <string name="action_save">Save</string>
+    <string name="action_create">Create</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_more">More options</string>
+
+    <string name="queue_action_shuffle">Shuffle</string>
+    <string name="queue_action_clear">Clear</string>
+    <string name="queue_action_save_playlist">Save as Playlist</string>
+    <string name="queue_save_playlist_title">Save Queue as Playlist</string>
+
+    <string name="playlist_name_hint">Playlist name</string>
+    <string name="playlist_create_title">New Playlist</string>
+    <string name="playlist_rename_title">Rename Playlist</string>
+    <string name="playlist_delete_title">Delete “%1$s”?</string>
+    <string name="playlist_delete_body">This will delete the playlist. Your audio files will not be removed.</string>
+    <string name="playlist_create_action">New Playlist</string>
+    <string name="playlist_rename_action">Rename</string>
+    <string name="playlist_add_track">Add to playlist</string>
+    <string name="playlist_remove_track">Remove from playlist</string>
+    <string name="playlist_create_new_hint">Or create new playlist…</string>
+    <string name="playlist_saved_snackbar">Saved playlist “%1$s”</string>
+    <string name="library_empty_playlists_local">No local playlists yet. Create one or save your current queue.</string>
+    <string name="library_empty_favorites_local">No favorite tracks yet. Tap the heart icon on any track to add it here.</string>
+
+    <string name="sleep_timer_title">Sleep Timer</string>
+    <string name="sleep_timer_off">Off</string>
+    <string name="sleep_timer_minutes">%1$d minutes</string>
+    <string name="sleep_timer_end_of_track">End of current track</string>
+    <string name="sleep_timer_end_of_track_short">End of track</string>
+    <string name="sleep_timer_active_remaining">Pausing in %1$s</string>
+    <string name="sleep_timer_active_end_of_track">Pausing at end of track</string>
+
+    <string name="history_stats_title">Listening History &amp; Stats</string>
+    <string name="history_stats_subtitle">Total plays, top tracks, top artists, and recent plays</string>
+    <string name="history_empty_title">No listening history yet</string>
+    <string name="history_empty_body">Play any track for at least 10 seconds to record it in your listening history.</string>
+    <string name="history_action_clear">Clear History</string>
+    <string name="history_clear_dialog_title">Clear listening history?</string>
+    <string name="history_clear_dialog_body">All recorded plays and listening statistics will be removed from this device.</string>
+    <string name="history_recent_section">Recent History</string>
+    <string name="stats_total_plays">Total Plays</string>
+    <string name="stats_listening_time">Listening Time</string>
+    <string name="stats_top_tracks">Top Tracks</string>
+    <string name="stats_top_artists">Top Artists</string>
+    <plurals name="play_count">
+        <item quantity="one">%1$d play</item>
+        <item quantity="other">%1$d plays</item>
+    </plurals>
+
+    <string name="settings_section_appearance">Appearance &amp; Language</string>
+    <string name="settings_now_playing_style">Now Playing Style</string>
+    <string name="settings_style_vinyl">Vinyl Turntable</string>
+    <string name="settings_style_cover">Album Cover</string>
+    <string name="settings_fog_backdrop">Fog Backdrop</string>
+    <string name="settings_fog_backdrop_body">Animated volumetric fog tinted to album artwork</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_language_system">System</string>
 </resources>

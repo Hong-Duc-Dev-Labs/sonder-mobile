@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -97,6 +98,7 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     isLocalLibrary: Boolean = false,
     onAddLocalFolder: (() -> Unit)? = null,
+    onOpenHistoryStats: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -190,6 +192,17 @@ fun HomeScreen(
                 }
             },
             scrollBehavior = scrollBehavior,
+            actions = {
+                if (onOpenHistoryStats != null) {
+                    androidx.compose.material3.IconButton(onClick = onOpenHistoryStats) {
+                        Icon(
+                            imageVector = Icons.Default.History,
+                            contentDescription = stringResource(R.string.history_stats_title),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = Color.Transparent,
                 scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f),

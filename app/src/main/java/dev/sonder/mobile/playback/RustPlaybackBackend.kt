@@ -625,7 +625,11 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
 
     override fun removeFromQueue(index: Int) {
         val q = _state.value.queue
-        if (index !in q.indices || q.size <= 1) return
+        if (index !in q.indices) return
+        if (q.size <= 1) {
+            clearQueue()
+            return
+        }
         val mutable = q.toMutableList().also { it.removeAt(index) }
         val cur = _state.value.currentIndex
         if (index == cur) {
@@ -634,6 +638,24 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
         } else {
             val newIndex = if (index < cur) cur - 1 else cur
             _state.update { it.copy(queue = mutable, currentIndex = newIndex) }
+        }
+    }
+
+    override fun shuffleQueue() {
+        val q = _state.value.queue
+        val cur = _state.value.currentIndex
+        if (q.size <= 1 || cur !in q.indices) return
+        val shuffled = shuffleQueueKeepingCurrent(q, cur)
+        _state.update { it.copy(queue = shuffled, currentIndex = 0) }
+    }
+
+    override fun clearQueue() {
+        stop()
+    }
+
+    override fun updateTrackFavorite(trackId: Long, isFavorite: Boolean) {
+        _state.update { s ->
+            s.copy(queue = s.queue.map { if (it.id == trackId) it.copy(isFavorite = isFavorite) else it })
         }
     }
 

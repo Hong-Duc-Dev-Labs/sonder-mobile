@@ -223,6 +223,135 @@ interface LocalTrackDao {
     @Query("UPDATE local_tracks SET lastPlayedAt = :playedAt WHERE id = :trackId")
     suspend fun markPlayed(trackId: Long, playedAt: Long)
 
+    @Query("UPDATE local_tracks SET isFavorite = :isFavorite WHERE id = :trackId")
+    suspend fun setFavorite(trackId: Long, isFavorite: Boolean)
+
     @Query("SELECT * FROM local_tracks WHERE rootId = :rootId")
     suspend fun getTracksForRoot(rootId: Long): List<LocalTrackEntity>
+}
+
+data class PlaylistSummaryTuple(
+    val id: Long,
+    val name: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val itemCount: Int,
+    val durationMs: Long,
+    val artHash: String?,
+)
+
+data class TopTrackTuple(
+    val trackId: Long,
+    val title: String,
+    val artist: String?,
+    val album: String,
+    val artHash: String?,
+    val playCount: Int,
+)
+
+data class TopArtistTuple(
+    val artist: String,
+    val playCount: Int,
+    val artHash: String?,
+)
+
+@Dao
+interface LocalPlaylistDao {
+    @Query(
+        """
+        SELECT p.id, p.name, p.createdAt, p.updatedAt,
+               COUNT(t.id) AS itemCount,
+               COALESCE(SUM(t.durationMs), 0) AS durationMs,
+               (SELECT t2.artHash FROM local_playlist_tracks pt2
+                INNER JOIN local_tracks t2 ON t2.id = pt2.trackId
+                WHERE pt2.playlistId = p.id
+                ORDER BY pt2.position ASC, pt2.addedAt ASC
+                LIMIT 1) AS artHash
+        FROM local_playlists p
+        LEFT JOIN local_playlist_tracks pt ON pt.playlistId = p.id
+        LEFT JOIN local_tracks t ON t.id = pt.trackId
+        GROUP BY p.id
+        ORDER BY p.updatedAt DESC, LOWER(p.name) ASC
+        """,
+    )
+    suspend fun getPlaylistsSummary(): List<PlaylistSummaryTuple>
+
+    @Query("SELECT * FROM local_playlists WHERE id = :id LIMIT 1")
+    suspend fun getPlaylistById(id: Long): LocalPlaylistEntity?
+
+    @Insert
+    suspend fun insertPlaylist(playlist: LocalPlaylistEntity): Long
+
+    @Query("UPDATE local_playlists SET name = :name, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun renamePlaylist(id: Long, name: String, updatedAt: Long)
+
+    @Query("UPDATE local_playlists SET updatedAt = :updatedAt WHERE id = :id")
+    suspend fun touchPlaylist(id: Long, updatedAt: Long)
+
+    @Query("DELETE FROM local_playlists WHERE id = :id")
+    suspend fun deletePlaylist(id: Long)
+
+    @Query(
+        """
+        SELECT t.* FROM local_tracks t
+        INNER JOIN local_playlist_tracks pt ON pt.trackId = t.id
+        WHERE pt.playlistId = :playlistId
+        ORDER BY pt.position ASC, pt.addedAt ASC
+        """,
+    )
+    suspend fun getPlaylistTracks(playlistId: Long): List<LocalTrackEntity>
+
+    @Query("SELECT MAX(position) FROM local_playlist_tracks WHERE playlistId = :playlistId")
+    suspend fun getMaxPosition(playlistId: Long): Int?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertPlaylistTrack(entry: LocalPlaylistTrackEntity): Long
+
+    @Query("DELETE FROM local_playlist_tracks WHERE playlistId = :playlistId AND trackId = :trackId")
+    suspend fun removePlaylistTrack(playlistId: Long, trackId: Long)
+}
+
+@Dao
+interface LocalPlayHistoryDao {
+    @Insert
+    suspend fun insert(entry: LocalPlayHistoryEntity): Long
+
+    @Query("SELECT * FROM local_play_history ORDER BY playedAt DESC LIMIT :limit")
+    suspend fun getRecentHistory(limit: Int): List<LocalPlayHistoryEntity>
+
+    @Query("SELECT * FROM local_play_history ORDER BY playedAt DESC LIMIT :limit")
+    fun observeRecentHistory(limit: Int): Flow<List<LocalPlayHistoryEntity>>
+
+    @Query("SELECT COUNT(*) FROM local_play_history")
+    suspend fun getTotalPlays(): Int
+
+    @Query("SELECT COALESCE(SUM(durationMs), 0) FROM local_play_history")
+    suspend fun getTotalListeningMs(): Long
+
+    @Query(
+        """
+        SELECT trackId, title, artist, album, MAX(artHash) AS artHash, COUNT(*) AS playCount
+        FROM local_play_history
+        GROUP BY trackId, title
+        ORDER BY playCount DESC, MAX(playedAt) DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun getTopTracks(limit: Int): List<TopTrackTuple>
+
+    @Query(
+        """
+        SELECT COALESCE(NULLIF(TRIM(artist), ''), 'Unknown Artist') AS artist,
+               COUNT(*) AS playCount,
+               MAX(artHash) AS artHash
+        FROM local_play_history
+        GROUP BY COALESCE(NULLIF(TRIM(artist), ''), 'Unknown Artist')
+        ORDER BY playCount DESC, MAX(playedAt) DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun getTopArtists(limit: Int): List<TopArtistTuple>
+
+    @Query("DELETE FROM local_play_history")
+    suspend fun clearHistory()
 }
