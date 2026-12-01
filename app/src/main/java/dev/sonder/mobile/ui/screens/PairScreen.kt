@@ -40,7 +40,6 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -89,6 +88,7 @@ import dev.sonder.mobile.data.PinnedTlsFactory
 import dev.sonder.mobile.data.ServerDiscovery
 import dev.sonder.mobile.data.SonderApiClient
 import dev.sonder.mobile.ui.components.SonderGroupedListContainer
+import dev.sonder.mobile.ui.components.SonderLoadingIndicator
 import dev.sonder.mobile.ui.theme.SonderFiguresStyle
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
@@ -420,9 +420,8 @@ private fun LanDiscoverySection(
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     leadingContent = {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
+                        SonderLoadingIndicator(
+                            modifier = Modifier.size(20.dp),
                             color = MaterialTheme.colorScheme.primary,
                         )
                     },
@@ -619,10 +618,9 @@ private fun ManualPairingCard(
                 ),
             ) {
                 if (pairing) {
-                    CircularProgressIndicator(
+                    SonderLoadingIndicator(
                         color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 } else {
                     Text(stringResource(R.string.pair_submit))

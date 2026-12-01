@@ -56,7 +56,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -89,6 +88,7 @@ import dev.sonder.mobile.ui.components.SonderEmptyState
 import dev.sonder.mobile.ui.components.SonderErrorState
 import dev.sonder.mobile.ui.components.SonderGroupedListContainer
 import dev.sonder.mobile.ui.components.SonderLoadingState
+import dev.sonder.mobile.ui.components.SonderPullToRefreshBox
 import dev.sonder.mobile.ui.components.TrackFormatBadge
 import dev.sonder.mobile.ui.theme.SonderFiguresStyle
 import kotlinx.coroutines.delay
@@ -303,7 +303,7 @@ private fun PaginatedAlbumsGrid(
         loadNextPage()
     }
 
-    PullToRefreshBox(
+    SonderPullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = ::refresh,
         modifier = Modifier.fillMaxSize(),
@@ -452,7 +452,7 @@ private fun PaginatedSongsList(
         loadNextPage()
     }
 
-    PullToRefreshBox(
+    SonderPullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = ::refresh,
         modifier = Modifier.fillMaxSize(),
@@ -541,7 +541,7 @@ private fun ArtistsList(
 
     LaunchedEffect(repository) { load(isRefresh = false) }
 
-    PullToRefreshBox(
+    SonderPullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = { scope.launch { load(isRefresh = true) } },
         modifier = Modifier.fillMaxSize(),
@@ -639,7 +639,7 @@ private fun PlaylistsList(
 
     LaunchedEffect(repository) { load(isRefresh = false) }
 
-    PullToRefreshBox(
+    SonderPullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = { scope.launch { load(isRefresh = true) } },
         modifier = Modifier.fillMaxSize(),
@@ -738,7 +738,7 @@ private fun FavoritesList(
 
     LaunchedEffect(repository) { load(isRefresh = false) }
 
-    PullToRefreshBox(
+    SonderPullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = { scope.launch { load(isRefresh = true) } },
         modifier = Modifier.fillMaxSize(),

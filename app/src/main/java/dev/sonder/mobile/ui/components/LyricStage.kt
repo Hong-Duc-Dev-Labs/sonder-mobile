@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -84,7 +83,7 @@ fun LyricStage(
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
-            loading -> CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            loading -> SonderContainedLoadingIndicator()
             data == null -> Text(
                 text = stringResource(R.string.lyrics_not_available),
                 style = MaterialTheme.typography.bodyMedium,

@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -69,6 +68,7 @@ import dev.sonder.mobile.data.local.LibrarySourceMode
 import dev.sonder.mobile.data.local.LocalRootEntity
 import dev.sonder.mobile.data.local.ScanProgressState
 import dev.sonder.mobile.ui.components.SonderGroupedListContainer
+import dev.sonder.mobile.ui.components.SonderLoadingIndicator
 import dev.sonder.mobile.ui.theme.SonderFiguresStyle
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -203,9 +203,8 @@ fun SettingsScreen(
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
-                                        connectionState.isChecking -> CircularProgressIndicator(
+                                        connectionState.isChecking -> SonderLoadingIndicator(
                                             modifier = Modifier.size(22.dp),
-                                            strokeWidth = 2.dp,
                                             color = MaterialTheme.colorScheme.primary,
                                         )
                                         connectionState.isConnected -> Icon(
