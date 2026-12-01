@@ -1,12 +1,25 @@
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::CoreError;
+use crate::decoder::RustAudioDecoder;
 
-const PACKETS_PER_URB: usize = 8;
-const NUM_URBS: usize = 6;
+const MAX_PACKETS_PER_URB: usize = 64;
+const NUM_URBS: usize = 8;
+const FEED_CHUNK_FRAMES: u32 = 4096;
+
+#[cfg(unix)]
+fn set_urgent_audio_priority() {
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, 0, -19);
+    }
+}
+
+#[cfg(not(unix))]
+fn set_urgent_audio_priority() {}
 
 struct RingState {
     buf: VecDeque<u8>,
@@ -49,8 +62,9 @@ impl UsbDirectAudioSink {
 
         let bytes_per_frame = usize::from(channels) * usize::from(subslot_size);
         let packets_per_sec = compute_packets_per_sec(interval, is_uac2);
-        // ~150 ms ring buffer capacity, aligned to frame size
-        let raw_cap = ((sample_rate as usize * bytes_per_frame) / 7).max(bytes_per_frame * 256);
+        let packets_per_urb = compute_packets_per_urb(packets_per_sec);
+        // ~250 ms ring buffer capacity, aligned to frame size
+        let raw_cap = ((sample_rate as usize * bytes_per_frame) / 4).max(bytes_per_frame * 512);
         let capacity = (raw_cap / bytes_per_frame) * bytes_per_frame;
 
         let shared = Arc::new(SharedState {
@@ -69,6 +83,7 @@ impl UsbDirectAudioSink {
             endpoint_address,
             max_packet_size: usize::from(max_packet_size),
             packets_per_sec,
+            packets_per_urb,
             sample_rate,
             bytes_per_frame,
         };
@@ -77,6 +92,7 @@ impl UsbDirectAudioSink {
         let handle = thread::Builder::new()
             .name("sonder-usb-iso".to_string())
             .spawn(move || {
+                set_urgent_audio_priority();
                 run_iso_loop(cfg, shared_clone);
             })
             .map_err(|e| CoreError::Io(format!("Failed to spawn USB audio thread: {e}")))?;
@@ -88,33 +104,7 @@ impl UsbDirectAudioSink {
     }
 
     pub fn write_pcm(&self, data: Vec<u8>) -> Result<(), CoreError> {
-        if data.is_empty() {
-            return Ok(());
-        }
-        let mut offset = 0;
-        let mut guard = self.shared.ring.lock().unwrap();
-        while offset < data.len() {
-            if let Some(ref err) = guard.error {
-                return Err(CoreError::Io(err.clone()));
-            }
-            if !guard.running {
-                return Err(CoreError::Io("USB sink closed".to_string()));
-            }
-            let free = guard.capacity.saturating_sub(guard.buf.len());
-            if free > 0 {
-                let to_copy = free.min(data.len() - offset);
-                guard.buf.extend(&data[offset..offset + to_copy]);
-                offset += to_copy;
-            } else {
-                let (next_guard, _) = self
-                    .shared
-                    .space_available
-                    .wait_timeout(guard, Duration::from_millis(20))
-                    .unwrap();
-                guard = next_guard;
-            }
-        }
-        Ok(())
+        self.write_pcm_slice(&data)
     }
 
     pub fn set_paused(&self, paused: bool) {
@@ -146,9 +136,229 @@ impl UsbDirectAudioSink {
     }
 }
 
+impl UsbDirectAudioSink {
+    pub(crate) fn write_pcm_slice(&self, data: &[u8]) -> Result<(), CoreError> {
+        if data.is_empty() {
+            return Ok(());
+        }
+        let mut offset = 0;
+        let mut guard = self.shared.ring.lock().unwrap();
+        while offset < data.len() {
+            if let Some(ref err) = guard.error {
+                return Err(CoreError::Io(err.clone()));
+            }
+            if !guard.running {
+                return Err(CoreError::Io("USB sink closed".to_string()));
+            }
+            let free = guard.capacity.saturating_sub(guard.buf.len());
+            if free > 0 {
+                let to_copy = free.min(data.len() - offset);
+                guard.buf.extend(&data[offset..offset + to_copy]);
+                offset += to_copy;
+                self.shared.space_available.notify_all();
+            } else {
+                let (next_guard, _) = self
+                    .shared
+                    .space_available
+                    .wait_timeout(guard, Duration::from_millis(20))
+                    .unwrap();
+                guard = next_guard;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn buffered_bytes(&self) -> usize {
+        self.shared.ring.lock().unwrap().buf.len()
+    }
+
+    pub(crate) fn last_error(&self) -> Option<String> {
+        self.shared.ring.lock().unwrap().error.clone()
+    }
+}
+
 impl Drop for UsbDirectAudioSink {
     fn drop(&mut self) {
         self.close_sink();
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct UsbDirectPlayerStatus {
+    pub position_ms: u64,
+    pub is_finished: bool,
+    pub error: Option<String>,
+}
+
+struct PumpState {
+    running: bool,
+    paused: bool,
+    finished: bool,
+    error: Option<String>,
+}
+
+/// Native Rust playback pump connecting [RustAudioDecoder] directly to [UsbDirectAudioSink]
+/// on an `URGENT_AUDIO` thread with zero per-chunk JNI/UniFFI round-trips.
+#[derive(uniffi::Object)]
+pub struct UsbDirectPlayer {
+    decoder: Arc<RustAudioDecoder>,
+    sink: Arc<UsbDirectAudioSink>,
+    pump: Arc<(Mutex<PumpState>, Condvar)>,
+    position_ms: Arc<AtomicU64>,
+    seek_generation: Arc<AtomicBool>,
+    worker: Mutex<Option<JoinHandle<()>>>,
+}
+
+#[uniffi::export]
+impl UsbDirectPlayer {
+    #[uniffi::constructor]
+    pub fn start(
+        decoder: Arc<RustAudioDecoder>,
+        sink: Arc<UsbDirectAudioSink>,
+        target_bits: u32,
+        initial_paused: bool,
+    ) -> Result<Arc<Self>, CoreError> {
+        sink.set_paused(initial_paused);
+        let initial_pos = decoder.position_ms();
+        let pump = Arc::new((
+            Mutex::new(PumpState {
+                running: true,
+                paused: initial_paused,
+                finished: false,
+                error: None,
+            }),
+            Condvar::new(),
+        ));
+        let position_ms = Arc::new(AtomicU64::new(initial_pos));
+        let seek_generation = Arc::new(AtomicBool::new(false));
+
+        let dec_clone = Arc::clone(&decoder);
+        let sink_clone = Arc::clone(&sink);
+        let pump_clone = Arc::clone(&pump);
+        let pos_clone = Arc::clone(&position_ms);
+
+        let handle = thread::Builder::new()
+            .name("sonder-usb-feed".to_string())
+            .spawn(move || {
+                set_urgent_audio_priority();
+                run_feed_loop(dec_clone, sink_clone, target_bits, pump_clone, pos_clone);
+            })
+            .map_err(|e| CoreError::Io(format!("Failed to spawn USB feed thread: {e}")))?;
+
+        Ok(Arc::new(Self {
+            decoder,
+            sink,
+            pump,
+            position_ms,
+            seek_generation,
+            worker: Mutex::new(Some(handle)),
+        }))
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        self.sink.set_paused(paused);
+        let (lock, cvar) = &*self.pump;
+        let mut g = lock.lock().unwrap();
+        g.paused = paused;
+        cvar.notify_all();
+    }
+
+    pub fn seek_ms(&self, position_ms: u64) -> Result<(), CoreError> {
+        self.decoder.seek_ms(position_ms)?;
+        self.sink.flush();
+        self.position_ms.store(position_ms, Ordering::Relaxed);
+        self.seek_generation.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+
+    pub fn poll_status(&self) -> UsbDirectPlayerStatus {
+        let (lock, _) = &*self.pump;
+        let g = lock.lock().unwrap();
+        let err = g.error.clone().or_else(|| self.sink.last_error());
+        UsbDirectPlayerStatus {
+            position_ms: self.position_ms.load(Ordering::Relaxed),
+            is_finished: g.finished,
+            error: err,
+        }
+    }
+
+    pub fn stop(&self) {
+        {
+            let (lock, cvar) = &*self.pump;
+            let mut g = lock.lock().unwrap();
+            g.running = false;
+            cvar.notify_all();
+        }
+        self.sink.close_sink();
+        if let Some(handle) = self.worker.lock().unwrap().take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl Drop for UsbDirectPlayer {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn run_feed_loop(
+    decoder: Arc<RustAudioDecoder>,
+    sink: Arc<UsbDirectAudioSink>,
+    target_bits: u32,
+    pump: Arc<(Mutex<PumpState>, Condvar)>,
+    position_ms: Arc<AtomicU64>,
+) {
+    let mut scratch = Vec::with_capacity(FEED_CHUNK_FRAMES as usize * 8);
+    let (lock, cvar) = &*pump;
+
+    loop {
+        {
+            let mut g = lock.lock().unwrap();
+            while g.running && g.paused {
+                let (next_g, _) = cvar.wait_timeout(g, Duration::from_millis(50)).unwrap();
+                g = next_g;
+            }
+            if !g.running {
+                return;
+            }
+        }
+
+        match decoder.read_pcm_into(target_bits, FEED_CHUNK_FRAMES, &mut scratch) {
+            Ok(0) => {
+                // Wait for ring buffer to drain to DAC before signaling track completion
+                while sink.buffered_bytes() > 0 && sink.is_healthy() {
+                    let g = lock.lock().unwrap();
+                    if !g.running {
+                        return;
+                    }
+                    drop(g);
+                    thread::sleep(Duration::from_millis(15));
+                }
+                let mut g = lock.lock().unwrap();
+                if g.running {
+                    g.finished = true;
+                }
+                return;
+            }
+            Ok(_) => {
+                if let Err(e) = sink.write_pcm_slice(&scratch) {
+                    let mut g = lock.lock().unwrap();
+                    if g.running {
+                        g.error = Some(e.to_string());
+                    }
+                    return;
+                }
+                position_ms.store(decoder.position_ms(), Ordering::Relaxed);
+            }
+            Err(e) => {
+                let mut g = lock.lock().unwrap();
+                if g.running {
+                    g.error = Some(e.to_string());
+                }
+                return;
+            }
+        }
     }
 }
 
@@ -158,6 +368,7 @@ struct StreamConfig {
     endpoint_address: u8,
     max_packet_size: usize,
     packets_per_sec: u32,
+    packets_per_urb: usize,
     sample_rate: u32,
     bytes_per_frame: usize,
 }
@@ -169,6 +380,12 @@ pub(crate) fn compute_packets_per_sec(interval: u8, is_uac2: bool) -> u32 {
     } else {
         1_000 / u32::from(interval.max(1))
     }
+}
+
+pub(crate) fn compute_packets_per_urb(packets_per_sec: u32) -> usize {
+    // Target ~4 ms per URB for High-Speed UAC2 microframes (32 packets @ 8000/s)
+    // and at least 8 packets per URB for Full-Speed UAC1 (8 ms @ 1000/s).
+    (packets_per_sec / 250).clamp(8, MAX_PACKETS_PER_URB as u32) as usize
 }
 
 struct PacketSizer {
@@ -196,6 +413,22 @@ impl PacketSizer {
         self.acc %= self.packets_per_sec;
         (frames * self.bytes_per_frame).min(self.max_packet_size)
     }
+}
+
+pub(crate) fn drain_ring_into_slice(buf: &mut VecDeque<u8>, dst: &mut [u8]) -> usize {
+    let avail = buf.len().min(dst.len());
+    if avail == 0 {
+        return 0;
+    }
+    let (front, back) = buf.as_slices();
+    let first = avail.min(front.len());
+    dst[..first].copy_from_slice(&front[..first]);
+    if first < avail {
+        let second = avail - first;
+        dst[first..avail].copy_from_slice(&back[..second]);
+    }
+    buf.drain(..avail);
+    avail
 }
 
 #[cfg(unix)]
@@ -233,7 +466,7 @@ fn run_iso_loop(cfg: StreamConfig, shared: Arc<SharedState>) {
     #[repr(C)]
     struct IsoUrb {
         header: UsbdevfsUrbHeader,
-        iso_frame_desc: [UsbdevfsIsoPacketDesc; PACKETS_PER_URB],
+        iso_frame_desc: [UsbdevfsIsoPacketDesc; MAX_PACKETS_PER_URB],
     }
 
     let ioctl_submit = ((2u32 << 30)
@@ -252,7 +485,8 @@ fn run_iso_loop(cfg: StreamConfig, shared: Arc<SharedState>) {
         in_flight: bool,
     }
 
-    let max_urb_bytes = cfg.max_packet_size * PACKETS_PER_URB;
+    let packets_per_urb = cfg.packets_per_urb.clamp(1, MAX_PACKETS_PER_URB);
+    let max_urb_bytes = cfg.max_packet_size * packets_per_urb;
     let mut slots: Vec<UrbSlot> = (0..NUM_URBS)
         .map(|idx| {
             let mut data = vec![0u8; max_urb_bytes];
@@ -267,7 +501,7 @@ fn run_iso_loop(cfg: StreamConfig, shared: Arc<SharedState>) {
                     buffer_length: 0,
                     actual_length: 0,
                     start_frame: 0,
-                    number_of_packets: PACKETS_PER_URB as libc::c_int,
+                    number_of_packets: packets_per_urb as libc::c_int,
                     error_count: 0,
                     signr: 0,
                     usercontext: idx as *mut c_void,
@@ -276,7 +510,7 @@ fn run_iso_loop(cfg: StreamConfig, shared: Arc<SharedState>) {
                     length: 0,
                     actual_length: 0,
                     status: 0,
-                }; PACKETS_PER_URB],
+                }; MAX_PACKETS_PER_URB],
             });
             UrbSlot {
                 urb,
@@ -286,11 +520,27 @@ fn run_iso_loop(cfg: StreamConfig, shared: Arc<SharedState>) {
         })
         .collect();
 
+    // Brief pre-buffer (~24 ms, capped at 40 ms wait) so initial URBs start with real PCM
+    let prebuffer_bytes = ((cfg.sample_rate as usize * cfg.bytes_per_frame) / 40)
+        .max(cfg.bytes_per_frame * 256);
+    {
+        let deadline = Instant::now() + Duration::from_millis(40);
+        let mut guard = shared.ring.lock().unwrap();
+        while guard.running && !guard.paused && guard.buf.len() < prebuffer_bytes {
+            let rem = deadline.saturating_duration_since(Instant::now());
+            if rem.is_zero() {
+                break;
+            }
+            let (next_g, _) = shared.space_available.wait_timeout(guard, rem).unwrap();
+            guard = next_g;
+        }
+    }
+
     let mut sizer = PacketSizer::new(&cfg);
 
     let fill_and_submit = |slot: &mut UrbSlot, sizer: &mut PacketSizer| -> Result<(), String> {
         let mut total_bytes = 0usize;
-        for pkt in &mut slot.urb.iso_frame_desc {
+        for pkt in &mut slot.urb.iso_frame_desc[..packets_per_urb] {
             let len = sizer.next_packet_bytes();
             pkt.length = len as libc::c_uint;
             pkt.actual_length = 0;
@@ -307,10 +557,7 @@ fn run_iso_loop(cfg: StreamConfig, shared: Arc<SharedState>) {
             if guard.paused || guard.buf.is_empty() {
                 slot.data[..total_bytes].fill(0);
             } else {
-                let avail = guard.buf.len().min(total_bytes);
-                for b in &mut slot.data[..avail] {
-                    *b = guard.buf.pop_front().unwrap_or(0);
-                }
+                let avail = drain_ring_into_slice(&mut guard.buf, &mut slot.data[..total_bytes]);
                 if avail < total_bytes {
                     slot.data[avail..total_bytes].fill(0);
                 }
@@ -351,7 +598,7 @@ fn run_iso_loop(cfg: StreamConfig, shared: Arc<SharedState>) {
                 events: libc::POLLOUT,
                 revents: 0,
             };
-            let poll_rc = unsafe { libc::poll(&mut pfd, 1, 25) };
+            let poll_rc = unsafe { libc::poll(&mut pfd, 1, 10) };
             if poll_rc < 0 {
                 let err = std::io::Error::last_os_error();
                 if err.raw_os_error() == Some(libc::EINTR) {
@@ -381,6 +628,10 @@ fn run_iso_loop(cfg: StreamConfig, shared: Arc<SharedState>) {
                     break;
                 }
                 let urb_ref = unsafe { &*(reaped as *const UsbdevfsUrbHeader) };
+                if urb_ref.status == -libc::ENODEV || urb_ref.status == -libc::ESHUTDOWN {
+                    fatal_err = Some("USB audio device disconnected".to_string());
+                    break;
+                }
                 let idx = urb_ref.usercontext as usize;
                 if idx < slots.len() {
                     slots[idx].in_flight = false;
@@ -439,15 +690,18 @@ mod tests {
 
     #[test]
     fn packet_sizer_44100_1ms_accumulates_exactly() {
+        let packets_per_sec = compute_packets_per_sec(1, false);
         let cfg = StreamConfig {
             fd: 1,
             endpoint_address: 0x01,
             max_packet_size: 512,
-            packets_per_sec: compute_packets_per_sec(1, false),
+            packets_per_sec,
+            packets_per_urb: compute_packets_per_urb(packets_per_sec),
             sample_rate: 44_100,
             bytes_per_frame: 6, // 24-bit stereo
         };
         assert_eq!(cfg.packets_per_sec, 1_000);
+        assert_eq!(cfg.packets_per_urb, 8);
         let mut sizer = PacketSizer::new(&cfg);
         let total: usize = (0..1_000).map(|_| sizer.next_packet_bytes()).sum();
         assert_eq!(total, 44_100 * 6);
@@ -455,17 +709,44 @@ mod tests {
 
     #[test]
     fn packet_sizer_uac2_microframe_accumulates_exactly() {
+        let packets_per_sec = compute_packets_per_sec(1, true);
         let cfg = StreamConfig {
             fd: 1,
             endpoint_address: 0x01,
             max_packet_size: 1024,
-            packets_per_sec: compute_packets_per_sec(1, true), // 8000 microframes/s
+            packets_per_sec, // 8000 microframes/s
+            packets_per_urb: compute_packets_per_urb(packets_per_sec),
             sample_rate: 176_400,
             bytes_per_frame: 8, // 32-bit stereo
         };
         assert_eq!(cfg.packets_per_sec, 8_000);
+        assert_eq!(cfg.packets_per_urb, 32);
         let mut sizer = PacketSizer::new(&cfg);
         let total: usize = (0..8_000).map(|_| sizer.next_packet_bytes()).sum();
         assert_eq!(total, 176_400 * 8);
+    }
+
+    #[test]
+    fn packets_per_urb_scales_with_uac_interval() {
+        assert_eq!(compute_packets_per_urb(compute_packets_per_sec(1, true)), 32);
+        assert_eq!(compute_packets_per_urb(compute_packets_per_sec(2, true)), 16);
+        assert_eq!(compute_packets_per_urb(compute_packets_per_sec(4, true)), 8);
+        assert_eq!(compute_packets_per_urb(compute_packets_per_sec(1, false)), 8);
+    }
+
+    #[test]
+    fn drain_ring_into_slice_handles_wrapped_vecdeque() {
+        let mut ring = VecDeque::with_capacity(8);
+        ring.extend([1u8, 2, 3, 4, 5, 6]);
+        ring.drain(..4); // advance head
+        ring.extend([7u8, 8, 9, 10]); // wraps around internal buffer
+
+        let mut dst = [0u8; 4];
+        let copied = drain_ring_into_slice(&mut ring, &mut dst);
+        assert_eq!(copied, 4);
+        assert_eq!(dst, [5, 6, 7, 8]);
+        assert_eq!(ring.len(), 2);
+        assert_eq!(ring.pop_front(), Some(9));
+        assert_eq!(ring.pop_front(), Some(10));
     }
 }

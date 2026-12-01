@@ -162,4 +162,48 @@ class RemoteStreamCacheTest {
             cache.release()
         }
     }
+
+    @Test
+    fun progressSinkReceivesIncrementalAndCompletionCallbacks() = runBlocking {
+        val totalBytes = 96 * 1024
+        val payload = ByteArray(totalBytes) { (it % 199).toByte() }
+        server.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write(payload)))
+
+        val cache = RemoteStreamCache(
+            cacheDir = cacheDir,
+            callFactory = OkHttpClient(),
+            initialBufferBytes = 32L * 1024L,
+        )
+        try {
+            val handle = cache.startStream(777L, server.url("/api/v1/stream/777").toString())
+            val progressEvents = java.util.Collections.synchronizedList(mutableListOf<Long>())
+            val completedTotal = java.util.concurrent.atomic.AtomicLong(-1L)
+            handle.attachProgressSink(
+                object : RemoteStreamCache.StreamHandle.StreamProgressSink {
+                    override fun onProgress(bytesWritten: Long) {
+                        progressEvents.add(bytesWritten)
+                    }
+
+                    override fun onComplete(totalBytes: Long) {
+                        completedTotal.set(totalBytes)
+                    }
+
+                    override fun onFailed() {}
+
+                    override fun onCancelled() {}
+                },
+            )
+            handle.awaitReady()
+            var waited = 0
+            while (completedTotal.get() < 0L && waited < 50) {
+                delay(20L)
+                waited++
+            }
+            assertEquals(totalBytes.toLong(), completedTotal.get())
+            assertTrue(progressEvents.isNotEmpty())
+            assertEquals(totalBytes.toLong(), progressEvents.last())
+        } finally {
+            cache.release()
+        }
+    }
 }

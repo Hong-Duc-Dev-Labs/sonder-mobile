@@ -122,7 +122,7 @@ class RemoteStreamCache(
                                 readySignaled = true
                                 handle.recordProgress(total)
                                 handle.signalReady()
-                            } else if (total % FLUSH_INTERVAL_BYTES < read) {
+                            } else if (!readySignaled || total % FLUSH_INTERVAL_BYTES < read) {
                                 output.flush()
                                 handle.recordProgress(total)
                             } else {
@@ -192,7 +192,27 @@ class RemoteStreamCache(
         private val _error = AtomicReference<Throwable?>(null)
         private val callRef = AtomicReference<Call?>(null)
         private val jobRef = AtomicReference<Job?>(null)
+        private val progressSinkRef = AtomicReference<StreamProgressSink?>(null)
         private val statusVersion = MutableStateFlow(0L)
+
+        interface StreamProgressSink {
+            fun onProgress(bytesWritten: Long)
+            fun onComplete(totalBytes: Long)
+            fun onFailed()
+            fun onCancelled()
+        }
+
+        fun attachProgressSink(sink: StreamProgressSink) {
+            progressSinkRef.set(sink)
+            sink.onProgress(_bytesWritten.get())
+            if (_isCancelled.get()) {
+                sink.onCancelled()
+            } else if (_error.get() != null) {
+                sink.onFailed()
+            } else if (_isComplete.get()) {
+                sink.onComplete(_bytesWritten.get())
+            }
+        }
 
         val bytesWritten: Long
             get() = _bytesWritten.get()
@@ -227,6 +247,7 @@ class RemoteStreamCache(
         internal fun recordProgress(totalBytes: Long) {
             _bytesWritten.set(totalBytes)
             statusVersion.value += 1L
+            progressSinkRef.get()?.onProgress(totalBytes)
         }
 
         internal fun signalReady() {
@@ -236,12 +257,14 @@ class RemoteStreamCache(
         internal fun markComplete() {
             _isComplete.set(true)
             statusVersion.value += 1L
+            progressSinkRef.get()?.onComplete(_bytesWritten.get())
         }
 
         internal fun fail(t: Throwable) {
             _error.compareAndSet(null, t)
             readyDeferred.completeExceptionally(t)
             statusVersion.value += 1L
+            progressSinkRef.get()?.onFailed()
         }
 
         /**
@@ -269,15 +292,16 @@ class RemoteStreamCache(
                 jobRef.getAndSet(null)?.cancel()
                 readyDeferred.cancel()
                 statusVersion.value += 1L
+                progressSinkRef.get()?.onCancelled()
                 file.delete()
             }
         }
     }
 
     companion object {
-        const val DEFAULT_INITIAL_BUFFER_BYTES = 128L * 1024L
+        const val DEFAULT_INITIAL_BUFFER_BYTES = 32L * 1024L
         const val DEFAULT_MAX_CACHE_BYTES = 256L * 1024L * 1024L
         private const val READ_CHUNK_BYTES = 16 * 1024
-        private const val FLUSH_INTERVAL_BYTES = 64 * 1024L
+        private const val FLUSH_INTERVAL_BYTES = 16 * 1024L
     }
 }
