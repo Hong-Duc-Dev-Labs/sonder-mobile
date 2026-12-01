@@ -23,6 +23,9 @@ internal data class AudioOutputSnapshot(
     val activeOutput: AudioOutputDevice?,
 )
 
+internal fun shouldApplyPreferredMixerAttributes(candidate: MixerCandidate?): Boolean =
+    candidate?.isBitPerfect == true
+
 /**
  * Pure selection of the best mixer attribute candidate:
  * 1. Bit-perfect matching both sampleRate and bitDepth, then sampleRate, then first bit-perfect.
@@ -212,6 +215,7 @@ class UsbBitPerfectHelper(context: Context) {
             }
             val chosen = selectPreferredMixerCandidate(candidates, sampleRate, bitDepth)
             if (chosen == null) {
+                runCatching { manager.clearPreferredMixerAttributes(mediaAudioAttributes, rawInfo) }
                 return@runCatching UsbOutputStatus(
                     deviceName = active.name,
                     isUsbDac = true,
@@ -222,21 +226,42 @@ class UsbBitPerfectHelper(context: Context) {
                     outputType = active.type,
                     supportedSampleRates = active.supportedSampleRates,
                     supportedBitDepths = active.supportedBitDepths,
+                    osMixerActive = true,
                 )
             }
 
             val preferredAttr = supported[chosen.index]
+            if (!shouldApplyPreferredMixerAttributes(chosen)) {
+                // Only apply setPreferredMixerAttributes when MIXER_BEHAVIOR_BIT_PERFECT is available;
+                // on vendor HALs (e.g. Samsung Exynos) MIXER_BEHAVIOR_DEFAULT triggers format=0x6 prepare failures.
+                runCatching { manager.clearPreferredMixerAttributes(mediaAudioAttributes, rawInfo) }
+                return@runCatching UsbOutputStatus(
+                    deviceName = active.name,
+                    isUsbDac = true,
+                    bitPerfectActive = false,
+                    negotiatedSampleRate = preferredAttr.format.sampleRate,
+                    negotiatedBitDepth = encodingBitDepth(preferredAttr.format.encoding),
+                    deviceId = active.id,
+                    outputType = active.type,
+                    supportedSampleRates = active.supportedSampleRates,
+                    supportedBitDepths = active.supportedBitDepths,
+                    osMixerActive = true,
+                )
+            }
+
             val applied = manager.setPreferredMixerAttributes(mediaAudioAttributes, rawInfo, preferredAttr)
+            val bitPerfectActive = applied && chosen.isBitPerfect
             UsbOutputStatus(
                 deviceName = active.name,
                 isUsbDac = true,
-                bitPerfectActive = applied && chosen.isBitPerfect,
+                bitPerfectActive = bitPerfectActive,
                 negotiatedSampleRate = preferredAttr.format.sampleRate,
                 negotiatedBitDepth = encodingBitDepth(preferredAttr.format.encoding),
                 deviceId = active.id,
                 outputType = active.type,
                 supportedSampleRates = active.supportedSampleRates,
                 supportedBitDepths = active.supportedBitDepths,
+                osMixerActive = !bitPerfectActive,
             )
         }.getOrElse {
             UsbOutputStatus(

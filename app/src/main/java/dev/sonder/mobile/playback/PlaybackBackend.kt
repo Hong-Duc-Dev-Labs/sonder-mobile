@@ -33,6 +33,7 @@ data class UsbOutputStatus(
     val outputType: AudioOutputType = AudioOutputType.SPEAKER,
     val supportedSampleRates: List<Int> = emptyList(),
     val supportedBitDepths: List<Int> = emptyList(),
+    val osMixerActive: Boolean = !bitPerfectActive,
 )
 
 data class SignalPathStage(

@@ -110,6 +110,7 @@ class SignalPathTest {
         val picked = selectPreferredMixerCandidate(candidates, trackSampleRate = 96_000, trackBitDepth = 24)
         assertEquals(2, picked?.index)
         assertTrue(picked?.isBitPerfect == true)
+        assertTrue(shouldApplyPreferredMixerAttributes(picked))
 
         val samsungCandidates = listOf(
             MixerCandidate(index = 0, sampleRate = 48_000, bitDepth = 16, isBitPerfect = false),
@@ -123,6 +124,8 @@ class SignalPathTest {
         )
         assertEquals(1, fallbackPicked?.index)
         assertFalse(fallbackPicked?.isBitPerfect == true)
+        assertFalse(shouldApplyPreferredMixerAttributes(fallbackPicked))
+        assertFalse(shouldApplyPreferredMixerAttributes(null))
 
         val highestFallback = selectPreferredMixerCandidate(
             samsungCandidates,
