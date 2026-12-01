@@ -38,6 +38,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -47,6 +48,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.sonder.mobile.R
 import dev.sonder.mobile.data.DesktopConnectionState
@@ -462,4 +464,19 @@ fun SignalPathStatusIcon(
         tint = tint,
         modifier = modifier.size(16.dp),
     )
+}
+
+/**
+ * Bottom content padding provided by the root scaffold so scrollable screens keep final items
+ * unobstructed above the compact floating toolbar and optional MiniPlayer.
+ */
+val LocalSonderBottomContentPadding = compositionLocalOf { 120.dp }
+
+fun computeBottomContentPadding(
+    useNavigationRail: Boolean,
+    showFloatingToolbar: Boolean,
+    hasMiniPlayer: Boolean,
+): Dp {
+    if (useNavigationRail || !showFloatingToolbar) return 32.dp
+    return if (hasMiniPlayer) 184.dp else 108.dp
 }

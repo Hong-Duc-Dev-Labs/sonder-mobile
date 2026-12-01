@@ -73,6 +73,7 @@ import dev.sonder.mobile.data.LibraryRepository
 import dev.sonder.mobile.data.PlaylistDto
 import dev.sonder.mobile.data.TrackDto
 import dev.sonder.mobile.ui.components.DesktopUnavailableEmptyState
+import dev.sonder.mobile.ui.components.LocalSonderBottomContentPadding
 import dev.sonder.mobile.ui.components.SonderEmptyState
 import dev.sonder.mobile.ui.components.SonderErrorState
 import dev.sonder.mobile.ui.components.SonderGroupedListContainer
@@ -212,7 +213,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .nestedScroll(scrollBehavior.nestedScrollConnection),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 120.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = LocalSonderBottomContentPadding.current),
                     verticalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
                     item {
