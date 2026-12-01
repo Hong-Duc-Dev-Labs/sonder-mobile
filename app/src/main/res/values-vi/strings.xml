@@ -3,6 +3,7 @@
     <string name="nav_home">Trang chủ</string>
     <string name="nav_library">Thư viện</string>
     <string name="nav_search">Tìm kiếm</string>
+    <string name="nav_settings">Cài đặt</string>
 
     <string name="now_playing_title">Đang phát</string>
     <string name="now_playing_close">Thu gọn màn hình đang phát</string>
@@ -42,9 +43,6 @@
     <string name="action_cancel">Huỷ</string>
     <string name="action_select">Chọn</string>
     <string name="action_clear_search">Xoá tìm kiếm</string>
-
-    <string name="disconnect_dialog_title">Ngắt kết nối khỏi %1$s?</string>
-    <string name="disconnect_dialog_body">Nhạc sẽ dừng phát và bạn sẽ cần ghép nối lại để kết nối.</string>
 
     <string name="lyrics_not_available">Không có lời bài hát cho bài này.</string>
     <string name="lyrics_instrumental">Nhạc không lời</string>
@@ -126,4 +124,45 @@
     <string name="pair_error_camera">Cần quyền camera để quét mã QR.</string>
     <string name="pair_error_host_port">Nhập địa chỉ IP và cổng hợp lệ (1024–65535).</string>
     <string name="pair_error_code_fingerprint">Nhập mã ghép nối và đầy đủ 64 ký tự dấu vân tay SHA-256.</string>
+
+    <string name="status_standalone">Độc lập</string>
+    <string name="status_connecting">Đang kết nối…</string>
+    <string name="status_connected">Đã kết nối</string>
+    <string name="status_disconnected">Đã ngắt kết nối</string>
+    <string name="status_not_paired">Chưa ghép nối</string>
+    <string name="action_desktop_connection">Kết nối máy tính</string>
+
+    <string name="standalone_home_title">Trình phát độc lập đã sẵn sàng</string>
+    <string name="standalone_home_body">Kết nối với Sonder Desktop trong Cài đặt để phát thư viện nhạc lossless qua mạng LAN.</string>
+    <string name="standalone_library_title">Chưa kết nối thư viện</string>
+    <string name="standalone_library_body">Ghép nối với Sonder Desktop trong Cài đặt để duyệt album, nghệ sĩ, bài hát và playlist.</string>
+    <string name="standalone_search_title">Kết nối để tìm kiếm</string>
+    <string name="standalone_search_body">Ghép nối với Sonder Desktop trong Cài đặt để tìm kiếm bài hát, album và nghệ sĩ.</string>
+    <string name="disconnected_title">Đã ngắt kết nối khỏi %1$s</string>
+    <string name="disconnected_body">Kết nối lại trong Cài đặt để tiếp tục duyệt và phát nhạc từ Sonder Desktop.</string>
+    <string name="offline_title">Không thể kết nối tới %1$s</string>
+    <string name="offline_body">Kiểm tra Sonder Desktop đang mở trên mạng nội bộ hoặc quản lý kết nối trong Cài đặt.</string>
+
+    <string name="settings_section_desktop">Kết nối Sonder Desktop</string>
+    <string name="settings_desktop_title">Sonder Desktop</string>
+    <string name="settings_desktop_not_paired_body">Phát nhạc lossless từ máy tính qua LAN HTTPS ghim chứng chỉ TLS.</string>
+    <string name="settings_desktop_unreachable">Không thể kết nối trên LAN</string>
+    <string name="settings_action_pair_connect">Ghép nối / Kết nối</string>
+    <string name="settings_action_connect">Kết nối</string>
+    <string name="settings_action_repair">Ghép nối lại</string>
+    <string name="settings_action_forget">Xoá máy chủ</string>
+    <string name="settings_tls_pin_title">Ghim chứng chỉ TLS (SPKI SHA-256)</string>
+    <string name="settings_tls_pin_keystore">Thông tin xác thực mã hoá bằng Android Keystore AES-256-GCM</string>
+    <string name="settings_pair_title">Ghép nối Sonder Desktop</string>
+    <string name="settings_repair_title">Ghép nối lại Sonder Desktop</string>
+    <string name="settings_section_player">Trình phát độc lập</string>
+    <string name="settings_output_title">Xuất âm thanh Lossless</string>
+    <string name="settings_output_body">Phát FLAC / WAV và hỗ trợ USB DAC bit-perfect trên Android 14+.</string>
+    <string name="settings_local_library_title">Thư viện nhạc trên máy</string>
+    <string name="settings_local_library_body">Quét nhạc nội bộ và phát DSD dự kiến ra mắt ở phiên bản v2.</string>
+    <string name="settings_about_title">Thông tin Sonder Mobile</string>
+    <string name="settings_about_version">Phiên bản %1$s</string>
+    <string name="forget_dialog_title">Xoá máy chủ %1$s?</string>
+    <string name="forget_dialog_body">Nhạc sẽ dừng phát và thông tin ghép nối đã lưu sẽ bị xoá khỏi thiết bị này.</string>
+    <string name="forgotten_snackbar">Đã xoá %1$s</string>
 </resources>

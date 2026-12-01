@@ -25,14 +25,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -40,7 +39,6 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -65,117 +63,118 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import dev.sonder.mobile.R
 import dev.sonder.mobile.data.AlbumDto
+import dev.sonder.mobile.data.DesktopConnectionState
 import dev.sonder.mobile.data.HomeDto
 import dev.sonder.mobile.data.LibraryRepository
 import dev.sonder.mobile.data.PlaylistDto
 import dev.sonder.mobile.data.TrackDto
+import dev.sonder.mobile.ui.components.DesktopUnavailableEmptyState
 import dev.sonder.mobile.ui.components.SonderEmptyState
 import dev.sonder.mobile.ui.components.SonderErrorState
 import dev.sonder.mobile.ui.components.SonderGroupedListContainer
 import dev.sonder.mobile.ui.components.SonderLoadingState
 import dev.sonder.mobile.ui.theme.SonderFiguresStyle
 import kotlinx.coroutines.launch
+import java.io.IOException
 import java.util.Calendar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
-    serverName: String,
-    repository: LibraryRepository,
+    connectionState: DesktopConnectionState,
+    repository: LibraryRepository?,
     onOpenAlbum: (Long) -> Unit,
     onOpenPlaylist: (Long) -> Unit,
     onPlayTracks: (List<TrackDto>, Int) -> Unit,
-    onDisconnect: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
-    var home by remember { mutableStateOf<HomeDto?>(null) }
-    var loading by remember { mutableStateOf(true) }
+    var home by remember(repository) { mutableStateOf<HomeDto?>(null) }
+    var loading by remember(repository) { mutableStateOf(repository != null) }
     var refreshing by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var showDisconnectDialog by remember { mutableStateOf(false) }
+    var error by remember(repository) { mutableStateOf<String?>(null) }
+    var connectionFailure by remember(repository) { mutableStateOf(false) }
 
     suspend fun fetchHome(isRefresh: Boolean) {
+        val repo = repository ?: run {
+            loading = false
+            refreshing = false
+            return
+        }
         if (isRefresh) refreshing = true else loading = true
         error = null
-        runCatching { repository.home() }
+        connectionFailure = false
+        runCatching { repo.home() }
             .onSuccess { home = it }
-            .onFailure { error = it.message ?: "Unable to load library" }
+            .onFailure { err ->
+                connectionFailure = err is IOException
+                error = err.message ?: "Unable to load library"
+            }
         loading = false
         refreshing = false
     }
 
     LaunchedEffect(repository) {
-        fetchHome(isRefresh = false)
-    }
-
-    if (showDisconnectDialog) {
-        AlertDialog(
-            onDismissRequest = { showDisconnectDialog = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            title = { Text(stringResource(R.string.disconnect_dialog_title, serverName)) },
-            text = { Text(stringResource(R.string.disconnect_dialog_body)) },
-            confirmButton = {
-                FilledTonalButton(
-                    onClick = {
-                        showDisconnectDialog = false
-                        onDisconnect()
-                    },
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    ),
-                ) {
-                    Text(stringResource(R.string.action_disconnect))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDisconnectDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
-        )
+        if (repository != null) {
+            fetchHome(isRefresh = false)
+        } else {
+            home = null
+            loading = false
+            error = null
+            connectionFailure = false
+        }
     }
 
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
             title = {
+                val statusIcon = when {
+                    connectionState.isConnected -> Icons.Default.CheckCircle
+                    connectionState.isPaired -> Icons.Default.CloudOff
+                    else -> Icons.Default.Computer
+                }
+                val statusTint = when {
+                    connectionState.isConnected -> MaterialTheme.colorScheme.secondary
+                    connectionState.isPaired -> MaterialTheme.colorScheme.tertiary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                val statusText = when {
+                    connectionState.isConnected -> connectionState.config?.serverName.orEmpty()
+                    connectionState.isPaired -> connectionState.config?.serverName.orEmpty()
+                    else -> stringResource(R.string.status_standalone)
+                }
                 Surface(
+                    onClick = onOpenSettings,
                     shape = MaterialTheme.shapes.small,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ) {
                     Row(
                         modifier = Modifier
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                             .semantics(mergeDescendants = true) {},
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = stringResource(R.string.connected_to_server, serverName),
-                            tint = MaterialTheme.colorScheme.secondary,
+                            imageVector = statusIcon,
+                            contentDescription = if (connectionState.isConnected) {
+                                stringResource(R.string.connected_to_server, statusText)
+                            } else {
+                                statusText
+                            },
+                            tint = statusTint,
                             modifier = Modifier.size(15.dp),
                         )
                         Text(
-                            text = serverName,
+                            text = statusText,
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                }
-            },
-            actions = {
-                TextButton(onClick = { showDisconnectDialog = true }) {
-                    Text(
-                        text = stringResource(R.string.action_disconnect),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             },
             scrollBehavior = scrollBehavior,
@@ -212,8 +211,17 @@ fun HomeScreen(
                         )
                     }
 
-                    if (loading && home == null) {
+                    if (!connectionState.configLoaded || (loading && home == null)) {
                         item { SonderLoadingState() }
+                    } else if (repository == null || ((connectionState.isDisconnected || connectionFailure) && home == null)) {
+                        item {
+                            DesktopUnavailableEmptyState(
+                                connectionState = connectionState,
+                                standaloneTitle = stringResource(R.string.standalone_home_title),
+                                standaloneDescription = stringResource(R.string.standalone_home_body),
+                                onOpenSettings = onOpenSettings,
+                            )
+                        }
                     } else if (error != null && home == null) {
                         item {
                             SonderErrorState(
