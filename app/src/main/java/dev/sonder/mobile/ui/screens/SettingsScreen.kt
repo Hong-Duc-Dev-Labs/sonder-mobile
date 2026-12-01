@@ -1,7 +1,9 @@
 package dev.sonder.mobile.ui.screens
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -113,6 +115,20 @@ import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.roundToInt
 
+private const val SONDER_DESKTOP_RELEASES_URL =
+    "https://github.com/Hong-Duc-Dev-Labs/sonder/releases"
+
+private fun openExternalUrl(context: Context, url: String, errorMessage: String) {
+    runCatching {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }.onFailure {
+        Toast.makeText(context, errorMessage, Toast.LENGTH_SHORT).show()
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
@@ -146,6 +162,8 @@ fun SettingsScreen(
     onLanguageChange: (AppLanguage) -> Unit = {},
     onOpenHistoryStats: () -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val openUrlErrorText = stringResource(R.string.settings_open_url_error)
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     var showForgetDialog by remember { mutableStateOf(false) }
     var showDspSheet by remember { mutableStateOf(false) }
@@ -427,6 +445,49 @@ fun SettingsScreen(
                                     },
                                 )
                             }
+
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                            ListItem(
+                                modifier = Modifier.clickable {
+                                    openExternalUrl(
+                                        context = context,
+                                        url = SONDER_DESKTOP_RELEASES_URL,
+                                        errorMessage = openUrlErrorText,
+                                    )
+                                },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                leadingContent = {
+                                    Icon(
+                                        imageVector = Icons.Default.Download,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                },
+                                headlineContent = {
+                                    Text(
+                                        text = stringResource(R.string.settings_desktop_download_title),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                },
+                                supportingContent = {
+                                    Text(
+                                        text = stringResource(R.string.settings_desktop_download_subtitle),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                },
+                                trailingContent = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                            )
                         }
                     }
                 }
@@ -964,18 +1025,12 @@ private fun AppUpdatesSettingsSection(
     appVersion: String,
 ) {
     val context = LocalContext.current
+    val openUrlErrorText = stringResource(R.string.settings_open_url_error)
     val scope = rememberCoroutineScope()
     val updateChecker = remember { GitHubUpdateChecker() }
     var uiState by remember { mutableStateOf<UpdaterUiState>(UpdaterUiState.Idle) }
 
-    fun openUrl(url: String) {
-        runCatching {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-        }
-    }
+    fun openUrl(url: String) = openExternalUrl(context, url, openUrlErrorText)
 
     fun triggerInstall(release: GitHubRelease, apkFile: File) {
         when (val result = AppUpdater.launchApkInstaller(context, apkFile)) {

@@ -148,6 +148,9 @@
     <string name="settings_desktop_title">Sonder Desktop</string>
     <string name="settings_desktop_not_paired_body">Phát nhạc lossless từ máy tính qua LAN HTTPS ghim chứng chỉ TLS.</string>
     <string name="settings_desktop_unreachable">Không thể kết nối trên LAN</string>
+    <string name="settings_desktop_download_title">Tải Sonder Desktop</string>
+    <string name="settings_desktop_download_subtitle">Tải ứng dụng cho Windows, macOS hoặc Linux trên GitHub Releases</string>
+    <string name="settings_open_url_error">Không tìm thấy trình duyệt để mở liên kết này.</string>
     <string name="settings_action_pair_connect">Ghép nối / Kết nối</string>
     <string name="settings_action_connect">Kết nối</string>
     <string name="settings_action_repair">Ghép nối lại</string>
