@@ -21,12 +21,33 @@ class PlaybackRoutingTest {
     }
 
     @Test
-    fun remoteStreamsNeverRouteToRust() {
+    fun remoteLosslessAndDsdStreamsRouteToRustWhenAvailable() {
+        val formats = listOf("dsf", "dff", "aiff", "aif", "aifc", "alac", "m4a", "flac", "wav")
+        for (fmt in formats) {
+            assertTrue(
+                "Expected https:// $fmt to route to Rust",
+                shouldUseRustBackend("https://192.168.1.10:8443/api/v1/stream/1", fmt, rustAvailable = true),
+            )
+            assertTrue(
+                "Expected http:// $fmt to route to Rust",
+                shouldUseRustBackend("http://127.0.0.1:8080/api/v1/stream/1", fmt, rustAvailable = true),
+            )
+        }
+    }
+
+    @Test
+    fun unsupportedFormatsAndUnknownSchemesNeverRouteToRust() {
         assertFalse(
-            shouldUseRustBackend("https://192.168.1.10:8443/api/tracks/1/stream", "flac", rustAvailable = true),
+            shouldUseRustBackend("https://192.168.1.10:8443/api/v1/stream/1", "mp3", rustAvailable = true),
         )
         assertFalse(
-            shouldUseRustBackend("http://127.0.0.1:8080/api/tracks/1/stream", "dsf", rustAvailable = true),
+            shouldUseRustBackend("content://media/external/audio/media/42", "ogg", rustAvailable = true),
+        )
+        assertFalse(
+            shouldUseRustBackend("rtsp://192.168.1.10/stream", "flac", rustAvailable = true),
+        )
+        assertFalse(
+            shouldUseRustBackend("", "flac", rustAvailable = true),
         )
     }
 
@@ -37,6 +58,9 @@ class PlaybackRoutingTest {
         )
         assertFalse(
             shouldUseRustBackend("content://media/external/audio/media/42", "dsf", rustAvailable = false),
+        )
+        assertFalse(
+            shouldUseRustBackend("https://192.168.1.10:8443/api/v1/stream/1", "flac", rustAvailable = false),
         )
     }
 }

@@ -13,8 +13,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Coordinates [Media3PlaybackBackend] (remote HTTP Range & fallback) and [RustPlaybackBackend]
- * (local lossless PCM + DSD-to-PCM via UniFFI) behind a single [PlaybackBackend].
+ * Coordinates [Media3PlaybackBackend] (HTTP Range fallback & non-Rust codecs) and
+ * [RustPlaybackBackend] (local & Desktop HTTPS lossless PCM + DSD-to-PCM via UniFFI).
  */
 class HybridPlaybackBackend(context: Context) : PlaybackBackend {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -26,8 +26,15 @@ class HybridPlaybackBackend(context: Context) : PlaybackBackend {
 
     private var usingRust = false
     private var forwardJob: Job? = null
+    private var lastStreamUrlOf: (Long) -> String = { "" }
+    private var lastArtUrlOf: (String?) -> String? = { null }
 
     init {
+        rust.onFallbackToMedia3 = { tracks, index ->
+            scope.launch {
+                fallbackToMedia3(tracks, index)
+            }
+        }
         attachCollector(media3)
     }
 
@@ -47,6 +54,8 @@ class HybridPlaybackBackend(context: Context) : PlaybackBackend {
         artUrlOf: (String?) -> String?,
     ) {
         if (tracks.isEmpty() || startIndex !in tracks.indices) return
+        lastStreamUrlOf = streamUrlOf
+        lastArtUrlOf = artUrlOf
         val selected = tracks[startIndex]
         val url = streamUrlOf(selected.id)
         val useRust = shouldUseRustBackend(url, selected.format)
@@ -63,6 +72,17 @@ class HybridPlaybackBackend(context: Context) : PlaybackBackend {
             }
         }
         active().playQueue(tracks, startIndex, streamUrlOf, artUrlOf)
+    }
+
+    private fun fallbackToMedia3(tracks: List<TrackDto>, index: Int) {
+        if (tracks.isEmpty() || index !in tracks.indices) return
+        if (usingRust) {
+            rust.stop()
+            usingRust = false
+            SonderPlaybackService.setActiveRustBackend(null)
+            attachCollector(media3)
+        }
+        media3.playQueue(tracks, index, lastStreamUrlOf, lastArtUrlOf)
     }
 
     override fun play() = active().play()

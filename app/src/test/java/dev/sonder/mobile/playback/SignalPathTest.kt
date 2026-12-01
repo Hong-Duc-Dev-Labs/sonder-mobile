@@ -254,4 +254,87 @@ class SignalPathTest {
         assertTrue(path.stages.any { it.title == "DSP · Crossfeed" && it.detail.contains("Chu Moy") })
         assertTrue(path.stages.any { it.title == "DSP · ReplayGain" && it.detail.contains("Track") })
     }
+
+    @Test
+    fun desktopHttpsWithRustAndUsbDirectBitPerfectReportsPinnedTlsAndUsbHostDirect() {
+        val path = computeSignalPath(
+            track = sampleTrack("flac"),
+            usbOutput = UsbOutputStatus(
+                deviceName = "TP35",
+                isUsbDac = true,
+                bitPerfectActive = true,
+                negotiatedSampleRate = 96_000,
+                negotiatedBitDepth = 24,
+                outputType = AudioOutputType.USB_DAC,
+                isUsbDirect = true,
+                uacLabel = "UAC2",
+            ),
+            isLocalSource = false,
+            usingRustDecoder = true,
+        )
+        assertTrue(path.isBitPerfect)
+        assertTrue(path.isLossless)
+        assertEquals("Bit-Perfect · USB Host Direct (UAC2) · 96 kHz / 24-bit", path.summary)
+        assertEquals("Pinned-TLS LAN HTTPS", path.stages.first { it.title == "Transport" }.detail)
+        assertTrue(path.stages.any { it.title == "Rust Decode" })
+        assertFalse(path.stages.any { it.title == "Server Decode" })
+        val outputStage = path.stages.last()
+        assertEquals("TP35 · USB Host Direct (UAC2 · 96 kHz / 24-bit)", outputStage.detail)
+        assertTrue(outputStage.isLossless)
+    }
+
+    @Test
+    fun desktopHttpsWithRustAndDspAndUsbDirectReportsEnhanced() {
+        val dsp = DspSettings(
+            enabled = true,
+            peqEnabled = true,
+            peqPreampDb = -3.0,
+            peqBands = listOf(DspPeqBand(freqHz = 100.0, gainDb = 2.0, q = 1.0)),
+            crossfeedEnabled = true,
+            crossfeedPreset = DspCrossfeedPreset.JanMeier,
+        )
+        val path = computeSignalPath(
+            track = sampleTrack("alac"),
+            usbOutput = UsbOutputStatus(
+                deviceName = "TP35",
+                isUsbDac = true,
+                bitPerfectActive = true,
+                negotiatedSampleRate = 96_000,
+                negotiatedBitDepth = 24,
+                outputType = AudioOutputType.USB_DAC,
+                isUsbDirect = true,
+                uacLabel = "UAC2",
+            ),
+            isLocalSource = false,
+            usingRustDecoder = true,
+            dspSettings = dsp,
+        )
+        assertFalse(path.isBitPerfect)
+        assertTrue(path.isLossless)
+        assertEquals("Enhanced · USB Host Direct (UAC2) · 96 kHz / 24-bit", path.summary)
+        assertEquals("Pinned-TLS LAN HTTPS", path.stages.first { it.title == "Transport" }.detail)
+        assertTrue(path.stages.any { it.title == "DSP · PEQ" })
+        assertTrue(path.stages.any { it.title == "DSP · Crossfeed" })
+    }
+
+    @Test
+    fun desktopHttpsWithRustAndOsMixerReportsLosslessStreamAndOsMixer() {
+        val path = computeSignalPath(
+            track = sampleTrack("flac"),
+            usbOutput = UsbOutputStatus(
+                deviceName = "Device Speaker",
+                isUsbDac = false,
+                bitPerfectActive = false,
+            ),
+            isLocalSource = false,
+            usingRustDecoder = true,
+        )
+        assertFalse(path.isBitPerfect)
+        assertTrue(path.isLossless)
+        assertEquals("Lossless Stream · 96 kHz / 24-bit", path.summary)
+        assertEquals("Pinned-TLS LAN HTTPS", path.stages.first { it.title == "Transport" }.detail)
+        val outputStage = path.stages.last()
+        assertEquals("Device Speaker · Android OS Mixer", outputStage.detail)
+        assertFalse(outputStage.isLossless)
+    }
 }

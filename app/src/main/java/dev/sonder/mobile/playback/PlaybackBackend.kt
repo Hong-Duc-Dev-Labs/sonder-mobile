@@ -115,8 +115,22 @@ interface PlaybackBackend {
 }
 
 /**
- * Pure routing check: returns `true` when [streamUrl] is a local URI and [format] is handled
- * natively by the Rust `sonder-decode` + `sonder-dsp` UniFFI backend.
+ * Returns `true` when [streamUrl] points to local device storage (`content://` or `file://`).
+ */
+fun isLocalStreamUrl(streamUrl: String): Boolean =
+    streamUrl.startsWith("content://", ignoreCase = true) ||
+        streamUrl.startsWith("file://", ignoreCase = true)
+
+/**
+ * Returns `true` when [streamUrl] points to a remote HTTP/HTTPS stream (e.g. Sonder Desktop).
+ */
+fun isRemoteStreamUrl(streamUrl: String): Boolean =
+    streamUrl.startsWith("https://", ignoreCase = true) ||
+        streamUrl.startsWith("http://", ignoreCase = true)
+
+/**
+ * Pure routing check: returns `true` when [streamUrl] is a local URI or remote Desktop HTTP(S)
+ * stream and [format] is handled natively by the Rust `sonder-decode` + `sonder-dsp` UniFFI backend.
  */
 fun shouldUseRustBackend(
     streamUrl: String,
@@ -124,8 +138,7 @@ fun shouldUseRustBackend(
     rustAvailable: Boolean = RustCoreBridge.isAvailable,
 ): Boolean {
     if (!rustAvailable) return false
-    val isLocal = streamUrl.startsWith("content://") || streamUrl.startsWith("file://")
-    if (!isLocal) return false
+    if (!isLocalStreamUrl(streamUrl) && !isRemoteStreamUrl(streamUrl)) return false
     return format.trim().lowercase() in RUST_DECODED_FORMATS
 }
 
@@ -212,7 +225,7 @@ fun computeSignalPath(
             SignalPathStage(
                 title = "Transport",
                 detail = when {
-                    usingRustDecoder -> "Local Storage (UniFFI)"
+                    isLocalSource && usingRustDecoder -> "Local Storage (UniFFI)"
                     isLocalSource -> "Local Storage"
                     else -> "Pinned-TLS LAN HTTPS"
                 },
@@ -280,7 +293,7 @@ fun computeSignalPath(
             "Enhanced · USB Host Direct ($uacTag) · $outRateStr / $outDepthStr"
         }
         dspActive -> "Enhanced DSP · $rateStr / $depthStr"
-        isLocalSource || usingRustDecoder -> "Lossless Local · $rateStr / $depthStr"
+        isLocalSource -> "Lossless Local · $rateStr / $depthStr"
         else -> "Lossless Stream · $rateStr / $depthStr"
     }
 

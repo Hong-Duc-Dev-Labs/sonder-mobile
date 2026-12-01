@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 import uniffi.sonder_mobile_core.RustAudioDecoder
 import uniffi.sonder_mobile_core.TrackReplayGain
 import uniffi.sonder_mobile_core.UsbDirectAudioSink
+import java.io.File
 import kotlin.random.Random
 
 /**
@@ -40,6 +41,10 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
     private val usbHelper = UsbBitPerfectHelper(context)
     private val usbDirectController = UsbDirectController(context)
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val streamCache = RemoteStreamCache(File(context.cacheDir, "stream_cache"))
+
+    @Volatile
+    var onFallbackToMedia3: ((List<TrackDto>, Int) -> Unit)? = null
 
     private val _state = MutableStateFlow(PlaybackState())
     override val state: StateFlow<PlaybackState> = _state.asStateFlow()
@@ -70,6 +75,9 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
 
     @Volatile
     private var activeUsbSession: UsbDirectSession? = null
+
+    @Volatile
+    private var activeStreamHandle: RemoteStreamCache.StreamHandle? = null
 
     private var playbackJob: Job? = null
     private var noisyReceiverRegistered = false
@@ -151,7 +159,7 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                 signalPath = computeSignalPath(
                     track = track,
                     usbOutput = usbPreview,
-                    isLocalSource = true,
+                    isLocalSource = isLocalTrack(track.id),
                     usingRustDecoder = true,
                     dspSettings = dspSettings,
                 ),
@@ -172,8 +180,32 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
 
     private suspend fun runTrackLoop(track: TrackDto, trackIndex: Int, initialSeekMs: Long = 0L) {
         val url = streamUrlResolver(track.id)
-        val decoder = openDecoder(url, track.format)
+        val isRemote = isRemoteStreamUrl(url)
+        val isLocal = !isRemote
+        val streamHandle = if (isRemote) {
+            streamCache.startStream(track.id, url).also { handle ->
+                synchronized(stateLock) {
+                    activeStreamHandle = handle
+                }
+            }
+        } else {
+            null
+        }
+
+        val decoder = if (streamHandle != null) {
+            val readyFile = runCatching { streamHandle.awaitReady() }.getOrNull()
+            readyFile?.let { openDecoderFromFile(it, track.format) }
+        } else {
+            openDecoder(url, track.format)
+        }
+
         if (decoder == null) {
+            streamHandle?.cancel()
+            val fallback = onFallbackToMedia3
+            if (isRemote && fallback != null && scope.isActive) {
+                fallback(_state.value.queue, trackIndex)
+                return
+            }
             _state.update {
                 it.copy(
                     isPlaying = false,
@@ -255,7 +287,7 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                         signalPath = computeSignalPath(
                             track = track,
                             usbOutput = directUsbStatus,
-                            isLocalSource = true,
+                            isLocalSource = isLocal,
                             usingRustDecoder = true,
                             dspSettings = dspSettings,
                         ),
@@ -281,6 +313,12 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                     } ?: break
 
                     if (bytes.isEmpty()) {
+                        if (awaitMoreStreamBytesIfPending(streamHandle, track)) {
+                            continue
+                        }
+                        if (streamHandle?.error != null) {
+                            throw streamHandle.error!!
+                        }
                         delay(150L) // Let ring buffer drain to DAC
                         closeUsbDirectResources()
                         advanceAfterCompletion(trackIndex)
@@ -357,7 +395,7 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                     signalPath = computeSignalPath(
                         track = track,
                         usbOutput = usbStatus,
-                        isLocalSource = true,
+                        isLocalSource = isLocal,
                         usingRustDecoder = true,
                         dspSettings = dspSettings,
                     ),
@@ -382,6 +420,12 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                 } ?: break
 
                 if (bytes.isEmpty()) {
+                    if (awaitMoreStreamBytesIfPending(streamHandle, track)) {
+                        continue
+                    }
+                    if (streamHandle?.error != null) {
+                        throw streamHandle.error!!
+                    }
                     // End of stream: drain & advance
                     runCatching { audioTrack.stop() }
                     advanceAfterCompletion(trackIndex)
@@ -456,6 +500,48 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
             }
         }
     }
+
+    private fun isLocalTrack(trackId: Long): Boolean =
+        !isRemoteStreamUrl(streamUrlResolver(trackId))
+
+    private suspend fun awaitMoreStreamBytesIfPending(
+        streamHandle: RemoteStreamCache.StreamHandle?,
+        track: TrackDto,
+    ): Boolean {
+        if (streamHandle == null || streamHandle.isComplete || streamHandle.isCancelled || streamHandle.error != null) {
+            return false
+        }
+        val prevWritten = streamHandle.bytesWritten
+        val lastPosMs = synchronized(stateLock) {
+            activeDecoder?.positionMs()?.toLong()
+        } ?: 0L
+
+        _state.update { it.copy(isBuffering = true) }
+        val ok = streamHandle.awaitMoreBytesOrComplete(prevWritten)
+        _state.update { it.copy(isBuffering = false) }
+        if (!ok) return false
+
+        val reopened = openDecoderFromFile(streamHandle.file, track.format) ?: return false
+        if (lastPosMs > 0L) {
+            runCatching { reopened.seekMs(lastPosMs.toULong()) }
+        }
+        val previousDecoder = synchronized(stateLock) {
+            val prev = activeDecoder
+            activeDecoder = reopened
+            runCatching {
+                reopened.setDspConfig(dspSettings.toUniffi(), track.toTrackReplayGain())
+            }
+            prev
+        }
+        runCatching {
+            previousDecoder?.closeDecoder()
+            previousDecoder?.close()
+        }
+        return true
+    }
+
+    private fun openDecoderFromFile(file: File, extHint: String): RustAudioDecoder? =
+        RustCoreBridge.openDecoderPath(file.absolutePath, extHint)
 
     private fun openDecoder(url: String, extHint: String): RustAudioDecoder? {
         if (url.isBlank()) return null
@@ -747,7 +833,7 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
             computeSignalPath(
                 track = track,
                 usbOutput = usbStatus,
-                isLocalSource = true,
+                isLocalSource = isLocalTrack(track.id),
                 usingRustDecoder = true,
                 dspSettings = dspSettings,
             )
@@ -789,6 +875,7 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
         usbHelper.unregisterDeviceCallback()
         usbDirectController.unregisterCallbacks()
         stopCurrentEngine()
+        streamCache.release()
         scope.cancel()
     }
 
@@ -815,6 +902,8 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
     private fun closeCurrentResources() {
         closeUsbDirectResources()
         synchronized(stateLock) {
+            runCatching { activeStreamHandle?.cancel() }
+            activeStreamHandle = null
             runCatching {
                 activeTrack?.pause()
                 activeTrack?.flush()
