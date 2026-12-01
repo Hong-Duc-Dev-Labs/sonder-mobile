@@ -239,7 +239,17 @@ private class RustMediaSessionPlayer(
                 Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
                 Player.COMMAND_GET_METADATA,
                 Player.COMMAND_GET_TIMELINE,
+                Player.COMMAND_GET_DEVICE_VOLUME,
+                Player.COMMAND_SET_DEVICE_VOLUME,
+                Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS,
+                Player.COMMAND_ADJUST_DEVICE_VOLUME,
+                Player.COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS,
             )
+            .build()
+        val (curVol, maxVol) = backend.getSystemMusicVolume()
+        val deviceInfo = androidx.media3.common.DeviceInfo.Builder(androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_LOCAL)
+            .setMinVolume(0)
+            .setMaxVolume(maxVol)
             .build()
         val playbackState = when {
             s.queue.isEmpty() -> Player.STATE_IDLE
@@ -253,6 +263,9 @@ private class RustMediaSessionPlayer(
             .setPlaylist(items)
             .setCurrentMediaItemIndex(if (s.currentIndex in s.queue.indices) s.currentIndex else C.INDEX_UNSET)
             .setContentPositionMs(s.positionMs.coerceAtLeast(0L))
+            .setDeviceInfo(deviceInfo)
+            .setDeviceVolume(curVol)
+            .setIsDeviceMuted(curVol == 0)
             .build()
     }
 
@@ -290,6 +303,35 @@ private class RustMediaSessionPlayer(
 
     override fun handleStop(): ListenableFuture<*> {
         backend.stop()
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleSetDeviceVolume(deviceVolume: Int, flags: Int): ListenableFuture<*> {
+        backend.setSystemMusicVolume(deviceVolume)
+        invalidateState()
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleIncreaseDeviceVolume(flags: Int): ListenableFuture<*> {
+        backend.adjustSystemMusicVolume(android.media.AudioManager.ADJUST_RAISE)
+        invalidateState()
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleDecreaseDeviceVolume(flags: Int): ListenableFuture<*> {
+        backend.adjustSystemMusicVolume(android.media.AudioManager.ADJUST_LOWER)
+        invalidateState()
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleSetDeviceMuted(muted: Boolean, flags: Int): ListenableFuture<*> {
+        if (muted) {
+            backend.setSystemMusicVolume(0)
+        } else {
+            val (cur, max) = backend.getSystemMusicVolume()
+            if (cur == 0) backend.setSystemMusicVolume((max / 3).coerceAtLeast(1))
+        }
+        invalidateState()
         return Futures.immediateVoidFuture()
     }
 }

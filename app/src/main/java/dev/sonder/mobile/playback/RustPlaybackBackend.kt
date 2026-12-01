@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.database.ContentObserver
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
@@ -11,8 +12,13 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.util.Log
+import androidx.core.content.ContextCompat
 import dev.sonder.mobile.data.TrackDto
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -95,8 +101,29 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
     private val playbackGeneration = AtomicLong(0L)
     private var activeGeneration: Long = 0L
     private var noisyReceiverRegistered = false
+    private var volumeObserversRegistered = false
     private var focusRequest: AudioFocusRequest? = null
     private val stateLock = Any()
+
+    @Volatile
+    private var currentUsbVolume: Float = 1.0f
+
+    private val volumeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (intent?.action == ACTION_VOLUME_CHANGED) {
+                val streamType = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1)
+                if (streamType == AudioManager.STREAM_MUSIC || streamType == -1) {
+                    syncUsbDirectVolumeFromSystem()
+                }
+            }
+        }
+    }
+
+    private val volumeObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            syncUsbDirectVolumeFromSystem()
+        }
+    }
 
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -117,6 +144,8 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
     fun currentArtUrl(artHash: String?): String? = artUrlResolver(artHash)
 
     init {
+        currentUsbVolume = readSystemMusicVolumeNormalized()
+        registerVolumeObservers()
         refreshAudioOutputsAndSignalPath()
         usbHelper.registerDeviceCallback {
             refreshAudioOutputsAndSignalPath()
@@ -373,9 +402,10 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
             val selectedId = _state.value.selectedOutputId
             val snapshot = usbHelper.discoverOutputs(selectedId)
 
+            val initialVol = readSystemMusicVolumeNormalized().also { currentUsbVolume = it }
             val usbSession = if (usbDirectEnabled) {
-                Log.i(TAG, "Attempting USB Direct openSession for ${track.title}: ${outRate}Hz/${sourceBits}bit/${channels}ch")
-                usbDirectController.openSession(outRate, sourceBits, channels).also { sess ->
+                Log.i(TAG, "Attempting USB Direct openSession for ${track.title}: ${outRate}Hz/${sourceBits}bit/${channels}ch vol=${(initialVol * 100).roundToInt()}%")
+                usbDirectController.openSession(outRate, sourceBits, channels, initialVol).also { sess ->
                     if (sess == null) {
                         Log.w(TAG, "USB Direct openSession returned null; falling back to AudioTrack")
                     }
@@ -402,11 +432,17 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
 
             if (usbSession != null && usbSink != null) {
                 val targetBits = (usbSession.subslotSize * 8).toInt()
+                val initialLinearGain = if (usbSession.hardwareVolumeActive) {
+                    1.0f
+                } else {
+                    UacVolumeMath.volumeToLinearGain(initialVol)
+                }
                 val usbPlayer = RustCoreBridge.startUsbDirectPlayer(
                     decoder = decoder,
                     sink = usbSink,
                     targetBits = targetBits,
                     initialPaused = pausedByUser,
+                    initialVolumeLinear = initialLinearGain,
                 )
                 if (usbPlayer != null) {
                     synchronized(stateLock) {
@@ -438,6 +474,12 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                         outputType = AudioOutputType.USB_DAC,
                         isUsbDirect = true,
                         uacLabel = usbSession.uacLabel,
+                        usbVolumeMode = if (usbSession.hardwareVolumeActive) {
+                            UsbVolumeMode.HARDWARE_UAC
+                        } else {
+                            UsbVolumeMode.DIGITAL_FALLBACK
+                        },
+                        usbVolumePercent = (initialVol * 100f).roundToInt().coerceIn(0, 100),
                     )
 
                     _state.update {
@@ -1013,6 +1055,12 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                     outputType = AudioOutputType.USB_DAC,
                     isUsbDirect = true,
                     uacLabel = activeSession.uacLabel,
+                    usbVolumeMode = if (activeSession.hardwareVolumeActive) {
+                        UsbVolumeMode.HARDWARE_UAC
+                    } else {
+                        UsbVolumeMode.DIGITAL_FALLBACK
+                    },
+                    usbVolumePercent = (currentUsbVolume * 100f).roundToInt().coerceIn(0, 100),
                 )
             } else {
                 usbHelper.negotiateForTrack(track.sampleRate, track.bitDepth, effectiveSelected)
@@ -1059,6 +1107,7 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
     }
 
     override fun release() {
+        unregisterVolumeObservers()
         usbHelper.unregisterDeviceCallback()
         usbDirectController.unregisterCallbacks()
         stopCurrentEngine()
@@ -1162,9 +1211,88 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
         noisyReceiverRegistered = false
     }
 
+    private fun registerVolumeObservers() {
+        if (volumeObserversRegistered) return
+        runCatching {
+            ContextCompat.registerReceiver(
+                context,
+                volumeReceiver,
+                IntentFilter(ACTION_VOLUME_CHANGED),
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+            context.contentResolver.registerContentObserver(
+                Settings.System.CONTENT_URI,
+                true,
+                volumeObserver,
+            )
+            volumeObserversRegistered = true
+        }
+    }
+
+    private fun unregisterVolumeObservers() {
+        if (!volumeObserversRegistered) return
+        runCatching { context.unregisterReceiver(volumeReceiver) }
+        runCatching { context.contentResolver.unregisterContentObserver(volumeObserver) }
+        volumeObserversRegistered = false
+    }
+
+    private fun readSystemMusicVolumeNormalized(): Float {
+        val mgr = audioManager ?: return 1.0f
+        val max = mgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (max <= 0) return 1.0f
+        val cur = mgr.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, max)
+        return cur.toFloat() / max.toFloat()
+    }
+
+    fun getSystemMusicVolume(): Pair<Int, Int> {
+        val mgr = audioManager ?: return 0 to 15
+        val max = mgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val cur = mgr.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, max)
+        return cur to max
+    }
+
+    fun setSystemMusicVolume(volume: Int) {
+        val mgr = audioManager ?: return
+        val max = mgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val clamped = volume.coerceIn(0, max)
+        runCatching { mgr.setStreamVolume(AudioManager.STREAM_MUSIC, clamped, 0) }
+        applyUsbDirectVolume(clamped.toFloat() / max.toFloat())
+    }
+
+    fun adjustSystemMusicVolume(direction: Int) {
+        val mgr = audioManager ?: return
+        runCatching { mgr.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0) }
+        syncUsbDirectVolumeFromSystem()
+    }
+
+    private fun syncUsbDirectVolumeFromSystem() {
+        applyUsbDirectVolume(readSystemMusicVolumeNormalized())
+    }
+
+    private fun applyUsbDirectVolume(volume: Float) {
+        val v = volume.coerceIn(0.0f, 1.0f)
+        val prevPercent = (currentUsbVolume * 100f).roundToInt()
+        val nextPercent = (v * 100f).roundToInt()
+        currentUsbVolume = v
+
+        val session = activeUsbSession
+        val player = activeUsbPlayer
+        if (session == null || player == null) return
+
+        val hwApplied = session.hardwareVolumeActive && session.setHardwareVolume(v)
+        val linearGain = if (hwApplied) 1.0f else UacVolumeMath.volumeToLinearGain(v)
+        runCatching { player.setVolumeLinear(linearGain) }
+
+        if (prevPercent != nextPercent || !hwApplied) {
+            refreshAudioOutputsAndSignalPath()
+        }
+    }
+
     companion object {
         private const val TAG = "SonderRustPlayback"
         private const val CHUNK_FRAMES: UInt = 2048u
         private const val PROGRESSIVE_REOPEN_MIN_DELTA_BYTES = 128L * 1024L
+        private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+        private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
     }
 }

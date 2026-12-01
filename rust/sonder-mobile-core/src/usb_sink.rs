@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -228,6 +228,7 @@ pub struct UsbDirectPlayer {
     pump: Arc<(Mutex<PumpState>, Condvar)>,
     position_ms: Arc<AtomicU64>,
     seek_generation: Arc<AtomicBool>,
+    volume_bits: Arc<AtomicU32>,
     worker: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -239,9 +240,11 @@ impl UsbDirectPlayer {
         sink: Arc<UsbDirectAudioSink>,
         target_bits: u32,
         initial_paused: bool,
+        initial_volume_linear: f32,
     ) -> Result<Arc<Self>, CoreError> {
         sink.set_paused(initial_paused);
         let initial_pos = decoder.position_ms();
+        let channels = usize::from(decoder.format_info().channels.max(1));
         let pump = Arc::new((
             Mutex::new(PumpState {
                 running: true,
@@ -253,17 +256,28 @@ impl UsbDirectPlayer {
         ));
         let position_ms = Arc::new(AtomicU64::new(initial_pos));
         let seek_generation = Arc::new(AtomicBool::new(false));
+        let clamped_vol = sanitize_linear_gain(initial_volume_linear);
+        let volume_bits = Arc::new(AtomicU32::new(clamped_vol.to_bits()));
 
         let dec_clone = Arc::clone(&decoder);
         let sink_clone = Arc::clone(&sink);
         let pump_clone = Arc::clone(&pump);
         let pos_clone = Arc::clone(&position_ms);
+        let vol_clone = Arc::clone(&volume_bits);
 
         let handle = thread::Builder::new()
             .name("sonder-usb-feed".to_string())
             .spawn(move || {
                 set_urgent_audio_priority();
-                run_feed_loop(dec_clone, sink_clone, target_bits, pump_clone, pos_clone);
+                run_feed_loop(
+                    dec_clone,
+                    sink_clone,
+                    target_bits,
+                    channels,
+                    pump_clone,
+                    pos_clone,
+                    vol_clone,
+                );
             })
             .map_err(|e| CoreError::Io(format!("Failed to spawn USB feed thread: {e}")))?;
 
@@ -273,8 +287,14 @@ impl UsbDirectPlayer {
             pump,
             position_ms,
             seek_generation,
+            volume_bits,
             worker: Mutex::new(Some(handle)),
         }))
+    }
+
+    pub fn set_volume_linear(&self, gain: f32) {
+        let clamped = sanitize_linear_gain(gain);
+        self.volume_bits.store(clamped.to_bits(), Ordering::Relaxed);
     }
 
     pub fn set_paused(&self, paused: bool) {
@@ -324,14 +344,110 @@ impl Drop for UsbDirectPlayer {
     }
 }
 
+fn sanitize_linear_gain(gain: f32) -> f32 {
+    if gain.is_nan() {
+        1.0
+    } else {
+        gain.clamp(0.0, 1.0)
+    }
+}
+
+/// Applies a smooth per-frame linear gain ramp to packed little-endian PCM samples.
+/// Returns the final gain at the end of the buffer.
+///
+/// When both `start_gain` and `end_gain` are `1.0` (within `1e-6`), this is a no-op
+/// so digital samples remain 100% bit-exact.
+fn apply_volume_ramp_pcm(
+    buf: &mut [u8],
+    target_bits: u32,
+    channels: usize,
+    start_gain: f32,
+    end_gain: f32,
+) -> f32 {
+    let start = sanitize_linear_gain(start_gain);
+    let end = sanitize_linear_gain(end_gain);
+    if (start - 1.0).abs() <= 1e-6 && (end - 1.0).abs() <= 1e-6 {
+        return 1.0;
+    }
+
+    let bytes_per_sample = match target_bits {
+        16 => 2,
+        24 => 3,
+        _ => 4,
+    };
+    let ch = channels.max(1);
+    let frame_bytes = bytes_per_sample * ch;
+    let frames = buf.len() / frame_bytes;
+    if frames == 0 {
+        return end;
+    }
+
+    let delta = end - start;
+    let inv_frames = 1.0f64 / (frames as f64);
+
+    for f in 0..frames {
+        let gain = if delta.abs() <= 1e-7 {
+            end as f64
+        } else {
+            (start as f64) + (delta as f64) * ((f + 1) as f64) * inv_frames
+        };
+        let frame_start = f * frame_bytes;
+
+        for c in 0..ch {
+            let off = frame_start + c * bytes_per_sample;
+            match target_bits {
+                16 => {
+                    let s = i16::from_le_bytes([buf[off], buf[off + 1]]) as f64;
+                    let scaled = (s * gain).round().clamp(i16::MIN as f64, i16::MAX as f64) as i16;
+                    let b = scaled.to_le_bytes();
+                    buf[off] = b[0];
+                    buf[off + 1] = b[1];
+                }
+                24 => {
+                    let sign_ext = if (buf[off + 2] & 0x80) != 0 { -1i32 << 24 } else { 0 };
+                    let s = ((buf[off] as i32)
+                        | ((buf[off + 1] as i32) << 8)
+                        | ((buf[off + 2] as i32) << 16)
+                        | sign_ext) as f64;
+                    let scaled = (s * gain).round().clamp(-8_388_608.0, 8_388_607.0) as i32;
+                    let b = scaled.to_le_bytes();
+                    buf[off] = b[0];
+                    buf[off + 1] = b[1];
+                    buf[off + 2] = b[2];
+                }
+                32 => {
+                    let s = i32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]]) as f64;
+                    let scaled = (s * gain).round().clamp(i32::MIN as f64, i32::MAX as f64) as i32;
+                    let b = scaled.to_le_bytes();
+                    buf[off..off + 4].copy_from_slice(&b);
+                }
+                _ => {
+                    let s = f32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]]);
+                    let scaled = (s * (gain as f32)).to_le_bytes();
+                    buf[off..off + 4].copy_from_slice(&scaled);
+                }
+            }
+        }
+    }
+
+    if (end - 1.0).abs() <= 1e-6 {
+        1.0
+    } else {
+        end
+    }
+}
+
 fn run_feed_loop(
     decoder: Arc<RustAudioDecoder>,
     sink: Arc<UsbDirectAudioSink>,
     target_bits: u32,
+    channels: usize,
     pump: Arc<(Mutex<PumpState>, Condvar)>,
     position_ms: Arc<AtomicU64>,
+    volume_bits: Arc<AtomicU32>,
 ) {
     let mut scratch = Vec::with_capacity(FEED_CHUNK_FRAMES as usize * 8);
+    let mut current_gain = sanitize_linear_gain(f32::from_bits(volume_bits.load(Ordering::Relaxed)));
     let (lock, cvar) = &*pump;
 
     loop {
@@ -364,6 +480,14 @@ fn run_feed_loop(
                 return;
             }
             Ok(_) => {
+                let target_gain = sanitize_linear_gain(f32::from_bits(volume_bits.load(Ordering::Relaxed)));
+                current_gain = apply_volume_ramp_pcm(
+                    &mut scratch,
+                    target_bits,
+                    channels,
+                    current_gain,
+                    target_gain,
+                );
                 if let Err(e) = sink.write_pcm_slice(&scratch) {
                     let mut g = lock.lock().unwrap();
                     if g.running {
@@ -791,5 +915,58 @@ mod tests {
         assert_eq!(ring.len(), 2);
         assert_eq!(ring.pop_front(), Some(9));
         assert_eq!(ring.pop_front(), Some(10));
+    }
+
+    #[test]
+    fn volume_ramp_unity_is_bit_exact() {
+        let orig16 = [0x34u8, 0x12, 0xCD, 0xAB];
+        let mut buf16 = orig16;
+        assert_eq!(apply_volume_ramp_pcm(&mut buf16, 16, 2, 1.0, 1.0), 1.0);
+        assert_eq!(buf16, orig16);
+
+        let orig24 = [0x01u8, 0x02, 0x7F, 0xFF, 0xFF, 0x80];
+        let mut buf24 = orig24;
+        assert_eq!(apply_volume_ramp_pcm(&mut buf24, 24, 2, 1.0, 1.0), 1.0);
+        assert_eq!(buf24, orig24);
+
+        let orig32 = [0x11u8, 0x22, 0x33, 0x44, 0xAA, 0xBB, 0xCC, 0xDD];
+        let mut buf32 = orig32;
+        assert_eq!(apply_volume_ramp_pcm(&mut buf32, 32, 2, 1.0, 1.0), 1.0);
+        assert_eq!(buf32, orig32);
+    }
+
+    #[test]
+    fn volume_ramp_24bit_stereo_attenuates_smoothly() {
+        // 4 stereo frames of +1_000_000 (0x0F4240)
+        let sample = 1_000_000i32.to_le_bytes();
+        let mut buf = Vec::new();
+        for _ in 0..8 {
+            buf.extend_from_slice(&sample[0..3]);
+        }
+
+        let end = apply_volume_ramp_pcm(&mut buf, 24, 2, 1.0, 0.5);
+        assert!((end - 0.5).abs() < 1e-6);
+
+        let read24 = |idx: usize| -> i32 {
+            let off = idx * 3;
+            let sign = if (buf[off + 2] & 0x80) != 0 { -1i32 << 24 } else { 0 };
+            (buf[off] as i32) | ((buf[off + 1] as i32) << 8) | ((buf[off + 2] as i32) << 16) | sign
+        };
+
+        // Frame 0: gain = 0.875 -> ~875_000, L == R
+        assert_eq!(read24(0), read24(1));
+        assert!((read24(0) - 875_000).abs() <= 1);
+        // Frame 3: gain = 0.5 -> ~500_000, L == R
+        assert_eq!(read24(6), read24(7));
+        assert!((read24(6) - 500_000).abs() <= 1);
+        // Strictly decreasing across frames
+        assert!(read24(0) > read24(2) && read24(2) > read24(4) && read24(4) > read24(6));
+    }
+
+    #[test]
+    fn volume_ramp_zero_mutes_samples() {
+        let mut buf = vec![0x00u8, 0x40, 0x00, 0xC0]; // +16384, -16384 in 16-bit
+        assert_eq!(apply_volume_ramp_pcm(&mut buf, 16, 2, 0.0, 0.0), 0.0);
+        assert!(buf.iter().all(|&b| b == 0));
     }
 }

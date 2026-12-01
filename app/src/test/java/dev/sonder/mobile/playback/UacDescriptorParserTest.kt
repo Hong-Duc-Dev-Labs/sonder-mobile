@@ -150,6 +150,84 @@ class UacDescriptorParserTest {
     }
 
     @Test
+    fun parsesUac1FeatureUnitAndPrefersOutputTerminalSource() {
+        val raw = bytesOf(
+            // AudioControl UAC1 (if=0, proto=0)
+            9, 0x04, 0, 0, 0, 0x01, 0x01, 0x00, 0,
+            // Mic Feature Unit (unitId=5, src=4, ctrlSize=1, master=0x03 (mute+vol))
+            10, 0x24, 0x06, 5, 4, 1, 0x03, 0x00, 0x00, 0,
+            // Mic Output Terminal (termId=6, wTerminalType=0x0101 USB Streaming, bSourceID=5)
+            9, 0x24, 0x03, 6, 0x01, 0x01, 0x00, 5, 0,
+            // Playback Feature Unit (unitId=10, src=1, ctrlSize=1, master=0x01 mute, ch1=0x02 vol, ch2=0x02 vol)
+            10, 0x24, 0x06, 10, 1, 1, 0x01, 0x02, 0x02, 0,
+            // Headphones Output Terminal (termId=3, wTerminalType=0x0302 Headphones, bSourceID=10)
+            9, 0x24, 0x03, 3, 0x02, 0x03, 0x00, 10, 0,
+            // AudioStreaming alt=1 (16-bit PCM)
+            9, 0x04, 1, 1, 1, 0x01, 0x02, 0x00, 0,
+            7, 0x24, 0x01, 1, 1, 0x01, 0x00,
+            11, 0x24, 0x02, 0x01, 2, 2, 16, 1, 0x80, 0xBB, 0x00,
+            7, 0x05, 0x01, 0x05, 0xC0, 0x00, 1,
+        )
+
+        val parsed = UacDescriptorParser.parse(raw)!!
+        assertEquals(2, parsed.featureUnits.size)
+        val fu = parsed.selectVolumeFeatureUnit()
+        assertNotNull(fu)
+        fu!!
+        assertEquals(10, fu.unitId)
+        assertEquals(UacVersion.UAC1, fu.uacVersion)
+        assertFalse(fu.masterSupportsVolume)
+        assertEquals(listOf(1, 2), fu.channelsSupportingVolume)
+    }
+
+    @Test
+    fun parsesUac2FeatureUnitVolumeControls() {
+        val raw = bytesOf(
+            // AudioControl UAC2 (if=0, proto=0x20)
+            9, 0x04, 0, 0, 0, 0x01, 0x01, 0x20, 0,
+            8, 0x24, 0x0A, 41, 0x03, 0x07, 0x00, 0,
+            17, 0x24, 0x02, 1, 0x01, 0x01, 0x00, 41, 2, 0x03, 0x00, 0x00, 0x00, 0, 0, 0, 0,
+            // UAC2 Feature Unit (unitId=12, src=1, master=0x0F (mute+vol r/w), ch1=0x04 (read-only), ch2=0x0C (vol r/w))
+            18, 0x24, 0x06, 12, 1,
+            0x0F, 0x00, 0x00, 0x00,
+            0x04, 0x00, 0x00, 0x00,
+            0x0C, 0x00, 0x00, 0x00,
+            0,
+            // Headphones Output Terminal (termId=3, type=0x0302, bSourceID=12)
+            12, 0x24, 0x03, 3, 0x02, 0x03, 0x00, 12, 41, 0x00, 0x00, 0,
+            // AudioStreaming UAC2 alt=1
+            9, 0x04, 1, 1, 1, 0x01, 0x02, 0x20, 0,
+            16, 0x24, 0x01, 1, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 2, 0x03, 0x00, 0x00, 0x00, 0,
+            6, 0x24, 0x02, 0x01, 4, 24,
+            7, 0x05, 0x01, 0x05, 0x08, 0x03, 1,
+        )
+
+        val parsed = UacDescriptorParser.parse(raw)!!
+        val fu = parsed.selectVolumeFeatureUnit()!!
+        assertEquals(12, fu.unitId)
+        assertEquals(UacVersion.UAC2, fu.uacVersion)
+        assertTrue(fu.masterSupportsVolume)
+        assertEquals(listOf(2), fu.channelsSupportingVolume)
+    }
+
+    @Test
+    fun mapsLogarithmicVolumeToDbAndLinearGain() {
+        assertEquals(0.0f, UacVolumeMath.volumeToLinearGain(0.0f), 1e-6f)
+        assertEquals(0.25f, UacVolumeMath.volumeToLinearGain(0.5f), 1e-6f)
+        assertEquals(1.0f, UacVolumeMath.volumeToLinearGain(1.0f), 1e-6f)
+
+        // UAC range -50 dB (-12800) to +6 dB (+1536), step 0.5 dB (128)
+        // 100% caps at 0 dB (0) to avoid positive boost
+        assertEquals(0, UacVolumeMath.volumeToUacDb256(1.0f, -12800, 1536, 128))
+        assertEquals(-12800, UacVolumeMath.volumeToUacDb256(0.0f, -12800, 1536, 128))
+
+        val halfDb256 = UacVolumeMath.volumeToUacDb256(0.5f, -12800, 1536, 128)
+        // 40 * log10(0.5) ~= -12.04 dB -> ~ -3082 -> quantized to 128 step: -3200 (-12.5 dB) or -3072 (-12.0 dB)
+        assertTrue(halfDb256 in -3200..-2944)
+        assertEquals(0, (halfDb256 - (-12800)) % 128)
+    }
+
+    @Test
     fun handlesMalformedOrNonAudioDescriptorsGracefully() {
         assertNull(UacDescriptorParser.parse(byteArrayOf()))
         assertNull(UacDescriptorParser.parse(byteArrayOf(0, 0x04, 0, 0)))

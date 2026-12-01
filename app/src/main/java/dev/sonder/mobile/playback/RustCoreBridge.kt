@@ -62,6 +62,7 @@ object RustCoreBridge {
         sink: UsbDirectAudioSink,
         targetBits: Int,
         initialPaused: Boolean,
+        initialVolumeLinear: Float = 1.0f,
     ): UsbDirectPlayer? {
         if (!isAvailable) return null
         return runCatching {
@@ -70,6 +71,7 @@ object RustCoreBridge {
                 sink = sink,
                 targetBits = targetBits.toUInt(),
                 initialPaused = initialPaused,
+                initialVolumeLinear = initialVolumeLinear,
             )
         }.getOrNull()
     }
