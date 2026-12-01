@@ -337,4 +337,79 @@ class SignalPathTest {
         assertEquals("Device Speaker · Android OS Mixer", outputStage.detail)
         assertFalse(outputStage.isLossless)
     }
+
+    @Test
+    fun usbDirectHardwareVolumeRemainsBitPerfectAndReportsStage() {
+        val path = computeSignalPath(
+            track = sampleTrack("flac"),
+            usbOutput = UsbOutputStatus(
+                deviceName = "TP35",
+                isUsbDac = true,
+                bitPerfectActive = true,
+                negotiatedSampleRate = 96_000,
+                negotiatedBitDepth = 24,
+                outputType = AudioOutputType.USB_DAC,
+                isUsbDirect = true,
+                uacLabel = "UAC2",
+                usbVolumeMode = UsbVolumeMode.HARDWARE_UAC,
+                usbVolumePercent = 60,
+            ),
+            isLocalSource = true,
+            usingRustDecoder = true,
+        )
+        assertTrue(path.isBitPerfect)
+        assertTrue(path.isLossless)
+        val volStage = path.stages.firstOrNull { it.title == "USB Volume" }
+        assertEquals("Hardware DAC UAC (60% · Bit-Exact)", volStage?.detail)
+        assertTrue(volStage?.isLossless == true)
+    }
+
+    @Test
+    fun usbDirectDigitalFallbackAttenuationMarksNonBitPerfectAndReportsStage() {
+        val path = computeSignalPath(
+            track = sampleTrack("flac"),
+            usbOutput = UsbOutputStatus(
+                deviceName = "TP35",
+                isUsbDac = true,
+                bitPerfectActive = true,
+                negotiatedSampleRate = 96_000,
+                negotiatedBitDepth = 24,
+                outputType = AudioOutputType.USB_DAC,
+                isUsbDirect = true,
+                uacLabel = "UAC2",
+                usbVolumeMode = UsbVolumeMode.DIGITAL_FALLBACK,
+                usbVolumePercent = 60,
+            ),
+            isLocalSource = true,
+            usingRustDecoder = true,
+        )
+        assertFalse(path.isBitPerfect)
+        assertTrue(path.isLossless)
+        val volStage = path.stages.firstOrNull { it.title == "USB Volume" }
+        assertEquals("Digital Attenuation (60% · 32-bit float ramp)", volStage?.detail)
+        assertFalse(volStage?.isLossless == true)
+    }
+
+    @Test
+    fun usbDirectDigitalFallbackAt100PercentRemainsBitPerfect() {
+        val path = computeSignalPath(
+            track = sampleTrack("flac"),
+            usbOutput = UsbOutputStatus(
+                deviceName = "TP35",
+                isUsbDac = true,
+                bitPerfectActive = true,
+                negotiatedSampleRate = 96_000,
+                negotiatedBitDepth = 24,
+                outputType = AudioOutputType.USB_DAC,
+                isUsbDirect = true,
+                uacLabel = "UAC2",
+                usbVolumeMode = UsbVolumeMode.DIGITAL_FALLBACK,
+                usbVolumePercent = 100,
+            ),
+            isLocalSource = true,
+            usingRustDecoder = true,
+        )
+        assertTrue(path.isBitPerfect)
+        assertNull(path.stages.firstOrNull { it.title == "USB Volume" })
+    }
 }

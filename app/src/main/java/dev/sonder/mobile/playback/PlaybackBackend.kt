@@ -23,6 +23,12 @@ data class AudioOutputDevice(
     val isDefaultRouted: Boolean = false,
 )
 
+enum class UsbVolumeMode {
+    NONE,
+    HARDWARE_UAC,
+    DIGITAL_FALLBACK,
+}
+
 data class UsbOutputStatus(
     val deviceName: String = "Device Speaker / Audio",
     val isUsbDac: Boolean = false,
@@ -36,6 +42,8 @@ data class UsbOutputStatus(
     val osMixerActive: Boolean = !bitPerfectActive,
     val isUsbDirect: Boolean = false,
     val uacLabel: String? = null,
+    val usbVolumeMode: UsbVolumeMode = UsbVolumeMode.NONE,
+    val usbVolumePercent: Int = 100,
 )
 
 data class SignalPathStage(
@@ -268,17 +276,42 @@ fun computeSignalPath(
                 )
             }
         }
+        val digitalVolAttenuated = usbOutput.isUsbDirect &&
+            usbOutput.usbVolumeMode == UsbVolumeMode.DIGITAL_FALLBACK &&
+            usbOutput.usbVolumePercent < 100
+
+        if (usbOutput.isUsbDirect && usbOutput.usbVolumeMode == UsbVolumeMode.HARDWARE_UAC) {
+            add(
+                SignalPathStage(
+                    title = "USB Volume",
+                    detail = "Hardware DAC UAC (${usbOutput.usbVolumePercent}% · Bit-Exact)",
+                    isLossless = true,
+                ),
+            )
+        } else if (digitalVolAttenuated) {
+            add(
+                SignalPathStage(
+                    title = "USB Volume",
+                    detail = "Digital Attenuation (${usbOutput.usbVolumePercent}% · 32-bit float ramp)",
+                    isLossless = false,
+                ),
+            )
+        }
+
         add(
             SignalPathStage(
                 title = "Output",
                 detail = formatOutputStageDetail(usbOutput),
-                isLossless = usbOutput.bitPerfectActive,
+                isLossless = usbOutput.bitPerfectActive && !digitalVolAttenuated,
             ),
         )
     }
 
     val dspActive = usingRustDecoder && dspSettings.isEffectivelyActive()
-    val bitPerfect = usbOutput.isUsbDac && usbOutput.bitPerfectActive && !dspActive
+    val digitalVolAttenuated = usbOutput.isUsbDirect &&
+        usbOutput.usbVolumeMode == UsbVolumeMode.DIGITAL_FALLBACK &&
+        usbOutput.usbVolumePercent < 100
+    val bitPerfect = usbOutput.isUsbDac && usbOutput.bitPerfectActive && !dspActive && !digitalVolAttenuated
     val uacTag = usbOutput.uacLabel?.takeIf { it.isNotBlank() } ?: "UAC"
     val summary = when {
         track.isDsd && bitPerfect && usbOutput.isUsbDirect ->

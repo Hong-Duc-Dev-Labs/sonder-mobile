@@ -51,13 +51,33 @@ data class UacAltSetting(
     }
 }
 
+data class UacFeatureUnitInfo(
+    val unitId: Int,
+    val sourceId: Int,
+    val uacVersion: UacVersion,
+    val masterSupportsVolume: Boolean,
+    val channelsSupportingVolume: List<Int>,
+) {
+    val supportsVolume: Boolean
+        get() = masterSupportsVolume || channelsSupportingVolume.isNotEmpty()
+}
+
 data class UacParsedDevice(
     val uacVersion: UacVersion,
     val controlInterfaceNumber: Int,
     val clockSourceIds: List<Int>,
     val terminalToClockSource: Map<Int, Int>,
     val streamingAltSettings: List<UacAltSetting>,
-)
+    val featureUnits: List<UacFeatureUnitInfo> = emptyList(),
+    val preferredVolumeUnitId: Int? = null,
+) {
+    fun selectVolumeFeatureUnit(): UacFeatureUnitInfo? {
+        val candidates = featureUnits.filter { it.supportsVolume }
+        if (candidates.isEmpty()) return null
+        return preferredVolumeUnitId?.let { id -> candidates.firstOrNull { it.unitId == id } }
+            ?: candidates.first()
+    }
+}
 
 /**
  * Pure Kotlin parser for raw USB configuration descriptors (`UsbDeviceConnection.rawDescriptors`)
@@ -76,8 +96,13 @@ object UacDescriptorParser {
 
     // AudioControl CS_INTERFACE subtypes
     private const val AC_INPUT_TERMINAL = 0x02
+    private const val AC_OUTPUT_TERMINAL = 0x03
+    private const val AC_FEATURE_UNIT = 0x06
     private const val AC_CLOCK_SOURCE = 0x0A
     private const val AC_CLOCK_SELECTOR = 0x0B
+
+    private const val TERMINAL_USB_STREAMING = 0x0101
+    const val FU_VOLUME_CONTROL = 0x02
 
     // AudioStreaming CS_INTERFACE subtypes
     private const val AS_GENERAL = 0x01
@@ -95,6 +120,8 @@ object UacDescriptorParser {
         val clockSourceIds = mutableListOf<Int>()
         val clockSelectorFirstSource = mutableMapOf<Int, Int>()
         val terminalToClockSource = mutableMapOf<Int, Int>()
+        val featureUnits = mutableListOf<UacFeatureUnitInfo>()
+        val outputTerminalSources = mutableSetOf<Int>()
         val altSettings = mutableListOf<UacAltSetting>()
 
         // Current interface context
@@ -199,6 +226,63 @@ object UacDescriptorParser {
                                 val termId = u8(rawDescriptors, offset + 3)
                                 val clockSourceId = u8(rawDescriptors, offset + 7)
                                 terminalToClockSource[termId] = clockSourceId
+                            }
+                            AC_OUTPUT_TERMINAL -> if (length >= 9) {
+                                val terminalType = u16Le(rawDescriptors, offset + 4)
+                                val sourceId = u8(rawDescriptors, offset + 7)
+                                if (terminalType != TERMINAL_USB_STREAMING) {
+                                    outputTerminalSources += sourceId
+                                }
+                            }
+                            AC_FEATURE_UNIT -> {
+                                val ver = if (isUac2) UacVersion.UAC2 else UacVersion.UAC1
+                                if (isUac2 && length >= 10) {
+                                    val unitId = u8(rawDescriptors, offset + 3)
+                                    val sourceId = u8(rawDescriptors, offset + 4)
+                                    val numControls = (length - 6) / 4
+                                    var masterVol = false
+                                    val chVol = mutableListOf<Int>()
+                                    for (ch in 0 until numControls) {
+                                        val ctrl = u32Le(rawDescriptors, offset + 5 + ch * 4)
+                                        // UAC2 Volume Control bits 3..2: 0b11 = host programmable (0b10/0b11 writable)
+                                        val hasVol = (ctrl and 0x08L) != 0L
+                                        if (hasVol) {
+                                            if (ch == 0) masterVol = true else chVol += ch
+                                        }
+                                    }
+                                    featureUnits += UacFeatureUnitInfo(
+                                        unitId = unitId,
+                                        sourceId = sourceId,
+                                        uacVersion = ver,
+                                        masterSupportsVolume = masterVol,
+                                        channelsSupportingVolume = chVol,
+                                    )
+                                } else if (!isUac2 && length >= 7) {
+                                    val unitId = u8(rawDescriptors, offset + 3)
+                                    val sourceId = u8(rawDescriptors, offset + 4)
+                                    val controlSize = u8(rawDescriptors, offset + 5)
+                                    if (controlSize in 1..4 && length >= 7 + controlSize) {
+                                        val numControls = (length - 7) / controlSize
+                                        var masterVol = false
+                                        val chVol = mutableListOf<Int>()
+                                        for (ch in 0 until numControls) {
+                                            var ctrl = 0L
+                                            for (b in 0 until controlSize) {
+                                                ctrl = ctrl or (u8(rawDescriptors, offset + 6 + ch * controlSize + b).toLong() shl (b * 8))
+                                            }
+                                            if ((ctrl and FU_VOLUME_CONTROL.toLong()) != 0L) {
+                                                if (ch == 0) masterVol = true else chVol += ch
+                                            }
+                                        }
+                                        featureUnits += UacFeatureUnitInfo(
+                                            unitId = unitId,
+                                            sourceId = sourceId,
+                                            uacVersion = ver,
+                                            masterSupportsVolume = masterVol,
+                                            channelsSupportingVolume = chVol,
+                                        )
+                                    }
+                                }
                             }
                             AC_CLOCK_SELECTOR -> if (isUac2 && length >= 7) {
                                 val selectorId = u8(rawDescriptors, offset + 3)
@@ -316,12 +400,19 @@ object UacDescriptorParser {
         } else {
             controlVersion
         }
+        val preferredVolumeUnitId = featureUnits
+            .firstOrNull { it.supportsVolume && it.unitId in outputTerminalSources }
+            ?.unitId
+            ?: featureUnits.firstOrNull { it.supportsVolume }?.unitId
+
         return UacParsedDevice(
             uacVersion = overallVersion,
             controlInterfaceNumber = ctrlIf,
             clockSourceIds = clockSourceIds,
             terminalToClockSource = terminalToClockSource,
             streamingAltSettings = altSettings,
+            featureUnits = featureUnits,
+            preferredVolumeUnitId = preferredVolumeUnitId,
         )
     }
 
@@ -366,4 +457,49 @@ object UacDescriptorParser {
             (u8(data, index + 1).toLong() shl 8) or
             (u8(data, index + 2).toLong() shl 16) or
             (u8(data, index + 3).toLong() shl 24)
+}
+
+/**
+ * Logarithmic perceptual volume mapping for UAC Feature Unit (`1/256 dB`) and
+ * digital linear gain fallback (`0.0f..1.0f`).
+ */
+object UacVolumeMath {
+    private const val MIN_DB = -80.0
+
+    fun volumeToLinearGain(volume: Float): Float {
+        val v = volume.coerceIn(0.0f, 1.0f)
+        if (v <= 0.0f) return 0.0f
+        if (v >= 1.0f) return 1.0f
+        return v * v
+    }
+
+    fun volumeToDb(volume: Float): Double {
+        val v = volume.coerceIn(0.0f, 1.0f)
+        if (v <= 0.0f) return MIN_DB
+        if (v >= 1.0f) return 0.0
+        return (40.0 * kotlin.math.log10(v.toDouble())).coerceAtLeast(MIN_DB)
+    }
+
+    /**
+     * Maps normalized [volume] (`0.0f..1.0f`) to a UAC `1/256 dB` value quantized to [resDb256]
+     * within `[minDb256, maxDb256]`, capping 100% at `0 dB` when the DAC supports positive gain.
+     */
+    fun volumeToUacDb256(
+        volume: Float,
+        minDb256: Int,
+        maxDb256: Int,
+        resDb256: Int,
+    ): Int {
+        val effectiveMax = if (maxDb256 > 0 && minDb256 <= 0) 0 else maxDb256
+        val v = volume.coerceIn(0.0f, 1.0f)
+        if (v <= 0.0f) return minDb256
+        if (v >= 1.0f) return effectiveMax
+
+        val rawDb256 = kotlin.math.round(volumeToDb(v) * 256.0).toInt()
+        val clamped = rawDb256.coerceIn(minDb256, effectiveMax)
+        if (resDb256 <= 1) return clamped
+
+        val steps = (clamped - minDb256) / resDb256
+        return (minDb256 + steps * resDb256).coerceIn(minDb256, effectiveMax)
+    }
 }

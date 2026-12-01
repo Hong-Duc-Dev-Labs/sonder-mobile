@@ -780,6 +780,8 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -838,6 +840,8 @@ fun uniffi_sonder_mobile_core_checksum_method_usbdirectplayer_poll_status(
 fun uniffi_sonder_mobile_core_checksum_method_usbdirectplayer_seek_ms(
 ): Short
 fun uniffi_sonder_mobile_core_checksum_method_usbdirectplayer_set_paused(
+): Short
+fun uniffi_sonder_mobile_core_checksum_method_usbdirectplayer_set_volume_linear(
 ): Short
 fun uniffi_sonder_mobile_core_checksum_method_usbdirectplayer_stop(
 ): Short
@@ -958,13 +962,15 @@ fun uniffi_sonder_mobile_core_fn_clone_usbdirectplayer(`ptr`: Pointer,uniffi_out
 ): Pointer
 fun uniffi_sonder_mobile_core_fn_free_usbdirectplayer(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
-fun uniffi_sonder_mobile_core_fn_constructor_usbdirectplayer_start(`decoder`: Pointer,`sink`: Pointer,`targetBits`: Int,`initialPaused`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+fun uniffi_sonder_mobile_core_fn_constructor_usbdirectplayer_start(`decoder`: Pointer,`sink`: Pointer,`targetBits`: Int,`initialPaused`: Byte,`initialVolumeLinear`: Float,uniffi_out_err: UniffiRustCallStatus, 
 ): Pointer
 fun uniffi_sonder_mobile_core_fn_method_usbdirectplayer_poll_status(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_sonder_mobile_core_fn_method_usbdirectplayer_seek_ms(`ptr`: Pointer,`positionMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 fun uniffi_sonder_mobile_core_fn_method_usbdirectplayer_set_paused(`ptr`: Pointer,`paused`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+fun uniffi_sonder_mobile_core_fn_method_usbdirectplayer_set_volume_linear(`ptr`: Pointer,`gain`: Float,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 fun uniffi_sonder_mobile_core_fn_method_usbdirectplayer_stop(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
@@ -1168,6 +1174,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_sonder_mobile_core_checksum_method_usbdirectplayer_set_paused() != 6335.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_sonder_mobile_core_checksum_method_usbdirectplayer_set_volume_linear() != 15746.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_sonder_mobile_core_checksum_method_usbdirectplayer_stop() != 2969.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1186,7 +1195,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_sonder_mobile_core_checksum_constructor_usbdirectaudiosink_open() != 14777.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_sonder_mobile_core_checksum_constructor_usbdirectplayer_start() != 57479.toShort()) {
+    if (lib.uniffi_sonder_mobile_core_checksum_constructor_usbdirectplayer_start() != 35554.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -1444,6 +1453,29 @@ public object FfiConverterULong: FfiConverter<ULong, Long> {
 
     override fun write(value: ULong, buf: ByteBuffer) {
         buf.putLong(value.toLong())
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterFloat: FfiConverter<Float, Float> {
+    override fun lift(value: Float): Float {
+        return value
+    }
+
+    override fun read(buf: ByteBuffer): Float {
+        return buf.getFloat()
+    }
+
+    override fun lower(value: Float): Float {
+        return value
+    }
+
+    override fun allocationSize(value: Float) = 4UL
+
+    override fun write(value: Float, buf: ByteBuffer) {
+        buf.putFloat(value)
     }
 }
 
@@ -2619,6 +2651,8 @@ public interface UsbDirectPlayerInterface {
     
     fun `setPaused`(`paused`: kotlin.Boolean)
     
+    fun `setVolumeLinear`(`gain`: kotlin.Float)
+    
     fun `stop`()
     
     companion object
@@ -2745,6 +2779,17 @@ open class UsbDirectPlayer: Disposable, AutoCloseable, UsbDirectPlayerInterface
     
     
 
+    override fun `setVolumeLinear`(`gain`: kotlin.Float)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sonder_mobile_core_fn_method_usbdirectplayer_set_volume_linear(
+        it, FfiConverterFloat.lower(`gain`),_status)
+}
+    }
+    
+    
+
     override fun `stop`()
         = 
     callWithPointer {
@@ -2761,11 +2806,11 @@ open class UsbDirectPlayer: Disposable, AutoCloseable, UsbDirectPlayerInterface
     
     companion object {
         
-    @Throws(CoreException::class) fun `start`(`decoder`: RustAudioDecoder, `sink`: UsbDirectAudioSink, `targetBits`: kotlin.UInt, `initialPaused`: kotlin.Boolean): UsbDirectPlayer {
+    @Throws(CoreException::class) fun `start`(`decoder`: RustAudioDecoder, `sink`: UsbDirectAudioSink, `targetBits`: kotlin.UInt, `initialPaused`: kotlin.Boolean, `initialVolumeLinear`: kotlin.Float): UsbDirectPlayer {
             return FfiConverterTypeUsbDirectPlayer.lift(
     uniffiRustCallWithError(CoreException) { _status ->
     UniffiLib.INSTANCE.uniffi_sonder_mobile_core_fn_constructor_usbdirectplayer_start(
-        FfiConverterTypeRustAudioDecoder.lower(`decoder`),FfiConverterTypeUsbDirectAudioSink.lower(`sink`),FfiConverterUInt.lower(`targetBits`),FfiConverterBoolean.lower(`initialPaused`),_status)
+        FfiConverterTypeRustAudioDecoder.lower(`decoder`),FfiConverterTypeUsbDirectAudioSink.lower(`sink`),FfiConverterUInt.lower(`targetBits`),FfiConverterBoolean.lower(`initialPaused`),FfiConverterFloat.lower(`initialVolumeLinear`),_status)
 }
     )
     }
