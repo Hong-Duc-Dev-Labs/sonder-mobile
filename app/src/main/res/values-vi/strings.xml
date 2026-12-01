@@ -215,4 +215,22 @@
     <string name="dsp_replaygain_preamp">Preamp ReplayGain: %1$s dB</string>
     <string name="settings_dsp_summary_off">Đang tắt (nguyên bản bit-perfect)</string>
     <string name="settings_dsp_summary_on">Đang bật · %1$d dải PEQ · Crossfeed: %2$s · RG: %3$s</string>
+
+    <string name="settings_section_updates">Phiên bản &amp; Cập nhật</string>
+    <string name="settings_updates_check">Kiểm tra cập nhật</string>
+    <string name="settings_updates_checking">Đang kiểm tra GitHub Releases…</string>
+    <string name="settings_updates_up_to_date">Bạn đang dùng phiên bản mới nhất.</string>
+    <string name="settings_updates_no_releases">Chưa có bản phát hành nào trên GitHub.</string>
+    <string name="settings_updates_available">Có bản cập nhật mới: %1$s</string>
+    <string name="settings_updates_download_install">Tải xuống &amp; Cài đặt</string>
+    <string name="settings_updates_downloading">Đang tải bản cập nhật (%1$d%%)…</string>
+    <string name="settings_updates_install_ready">Đã tải xong. Chạm để cài đặt.</string>
+    <string name="settings_updates_install_now">Cài đặt ngay</string>
+    <string name="settings_updates_permission_needed">Hãy cấp quyền cài đặt ứng dụng không rõ nguồn gốc để cập nhật.</string>
+    <string name="settings_updates_allow_permission">Cấp quyền cài đặt</string>
+    <string name="settings_updates_open_github">Mở trên GitHub</string>
+    <string name="settings_updates_error_network">Không thể kết nối tới GitHub. Kiểm tra kết nối mạng.</string>
+    <string name="settings_updates_error_rate_limit">Đã đạt giới hạn truy vấn GitHub API. Hãy thử lại sau hoặc mở GitHub.</string>
+    <string name="settings_updates_error_generic">Không thể kiểm tra cập nhật lúc này.</string>
+    <string name="settings_updates_download_failed">Tải xuống thất bại. Hãy thử lại hoặc mở trên GitHub.</string>
 </resources>

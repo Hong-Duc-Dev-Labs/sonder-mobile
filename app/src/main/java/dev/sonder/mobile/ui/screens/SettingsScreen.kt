@@ -1,5 +1,10 @@
 package dev.sonder.mobile.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -7,28 +12,33 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.HighQuality
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -54,11 +64,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,6 +84,13 @@ import dev.sonder.mobile.data.DesktopReachability
 import dev.sonder.mobile.data.local.LibrarySourceMode
 import dev.sonder.mobile.data.local.LocalRootEntity
 import dev.sonder.mobile.data.local.ScanProgressState
+import dev.sonder.mobile.data.update.AppUpdater
+import dev.sonder.mobile.data.update.GITHUB_RELEASES_PAGE_URL
+import dev.sonder.mobile.data.update.GitHubRelease
+import dev.sonder.mobile.data.update.GitHubUpdateChecker
+import dev.sonder.mobile.data.update.InstallLaunchResult
+import dev.sonder.mobile.data.update.UpdateCheckResult
+import dev.sonder.mobile.data.update.UpdateError
 import dev.sonder.mobile.playback.DspSettings
 import dev.sonder.mobile.playback.PlaybackState
 import dev.sonder.mobile.ui.components.AudioOutputSwitcherList
@@ -77,7 +99,11 @@ import dev.sonder.mobile.ui.components.LocalSonderBottomContentPadding
 import dev.sonder.mobile.ui.components.SonderGroupedListContainer
 import dev.sonder.mobile.ui.components.SonderLoadingIndicator
 import dev.sonder.mobile.ui.components.UsbDirectModeCard
+import dev.sonder.mobile.ui.components.WavyLinearProgress
 import dev.sonder.mobile.ui.theme.SonderFiguresStyle
+import kotlinx.coroutines.launch
+import java.io.File
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -494,35 +520,12 @@ fun SettingsScreen(
                                     )
                                 },
                             )
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                            )
-                            ListItem(
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                leadingContent = {
-                                    Icon(
-                                        imageVector = Icons.Default.Info,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                },
-                                headlineContent = {
-                                    Text(
-                                        text = stringResource(R.string.settings_about_title),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                    )
-                                },
-                                supportingContent = {
-                                    Text(
-                                        text = stringResource(R.string.settings_about_version, appVersion),
-                                        style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                },
-                            )
                         }
                     }
+                }
+
+                item {
+                    AppUpdatesSettingsSection(appVersion = appVersion)
                 }
             }
         }
@@ -754,6 +757,358 @@ private fun LocalLibrarySettingsSection(
                                 Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private sealed interface UpdaterUiState {
+    data object Idle : UpdaterUiState
+    data object Checking : UpdaterUiState
+    data object UpToDate : UpdaterUiState
+    data object NoReleases : UpdaterUiState
+    data class Available(val release: GitHubRelease) : UpdaterUiState
+    data class Downloading(val release: GitHubRelease, val progress: Float) : UpdaterUiState
+    data class ReadyToInstall(val release: GitHubRelease, val apkFile: File, val needsPermission: Boolean) : UpdaterUiState
+    data class Error(val messageRes: Int, val githubUrl: String = GITHUB_RELEASES_PAGE_URL) : UpdaterUiState
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AppUpdatesSettingsSection(
+    appVersion: String,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val updateChecker = remember { GitHubUpdateChecker() }
+    var uiState by remember { mutableStateOf<UpdaterUiState>(UpdaterUiState.Idle) }
+
+    fun openUrl(url: String) {
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    fun triggerInstall(release: GitHubRelease, apkFile: File) {
+        when (val result = AppUpdater.launchApkInstaller(context, apkFile)) {
+            InstallLaunchResult.Launched -> {
+                uiState = UpdaterUiState.ReadyToInstall(release, apkFile, needsPermission = false)
+            }
+            is InstallLaunchResult.UnknownSourcesPermissionRequired -> {
+                uiState = UpdaterUiState.ReadyToInstall(release, apkFile, needsPermission = true)
+                runCatching { context.startActivity(result.settingsIntent) }
+            }
+            is InstallLaunchResult.Failed -> {
+                uiState = UpdaterUiState.Error(R.string.settings_updates_download_failed, release.htmlUrl)
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = stringResource(R.string.settings_section_updates),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        SonderGroupedListContainer {
+            ListItem(
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                leadingContent = {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colorResource(R.color.ic_launcher_background))
+                            .border(
+                                width = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                                shape = RoundedCornerShape(12.dp),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.ic_launcher_foreground),
+                            contentDescription = stringResource(R.string.app_name),
+                            modifier = Modifier.size(44.dp),
+                        )
+                    }
+                },
+                headlineContent = {
+                    Text(
+                        text = stringResource(R.string.settings_about_title),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                },
+                supportingContent = {
+                    Text(
+                        text = "v$appVersion",
+                        style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+                trailingContent = {
+                    if (uiState is UpdaterUiState.Checking) {
+                        SonderLoadingIndicator(
+                            modifier = Modifier.size(22.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                },
+            )
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                when (val state = uiState) {
+                    UpdaterUiState.Idle -> Unit
+                    UpdaterUiState.Checking -> {
+                        Text(
+                            text = stringResource(R.string.settings_updates_checking),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    UpdaterUiState.UpToDate -> {
+                        Text(
+                            text = stringResource(R.string.settings_updates_up_to_date),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                    }
+                    UpdaterUiState.NoReleases -> {
+                        Text(
+                            text = stringResource(R.string.settings_updates_no_releases),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    is UpdaterUiState.Available -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SystemUpdate,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_updates_available, state.release.name),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        if (state.release.body.isNotBlank()) {
+                            Text(
+                                text = state.release.body,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 8,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    is UpdaterUiState.Downloading -> {
+                        val percent = (state.progress * 100f).roundToInt().coerceIn(0, 100)
+                        Text(
+                            text = stringResource(R.string.settings_updates_downloading, percent),
+                            style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        WavyLinearProgress(
+                            progress = state.progress,
+                            isPlaying = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp),
+                            activeColor = MaterialTheme.colorScheme.primary,
+                            inactiveColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        )
+                    }
+                    is UpdaterUiState.ReadyToInstall -> {
+                        Text(
+                            text = stringResource(
+                                if (state.needsPermission) {
+                                    R.string.settings_updates_permission_needed
+                                } else {
+                                    R.string.settings_updates_install_ready
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (state.needsPermission) {
+                                MaterialTheme.colorScheme.tertiary
+                            } else {
+                                MaterialTheme.colorScheme.secondary
+                            },
+                        )
+                    }
+                    is UpdaterUiState.Error -> {
+                        Text(
+                            text = stringResource(state.messageRes),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val isBusy = uiState is UpdaterUiState.Checking || uiState is UpdaterUiState.Downloading
+                    FilledTonalButton(
+                        onClick = {
+                            uiState = UpdaterUiState.Checking
+                            scope.launch {
+                                uiState = when (val res = updateChecker.checkForUpdates(appVersion)) {
+                                    is UpdateCheckResult.UpdateAvailable -> UpdaterUiState.Available(res.release)
+                                    is UpdateCheckResult.UpToDate -> UpdaterUiState.UpToDate
+                                    UpdateCheckResult.NoPublishedReleases -> UpdaterUiState.NoReleases
+                                    is UpdateCheckResult.Error -> {
+                                        val msgRes = when (res.error) {
+                                            is UpdateError.Network -> R.string.settings_updates_error_network
+                                            UpdateError.RateLimited -> R.string.settings_updates_error_rate_limit
+                                            is UpdateError.Http, UpdateError.ParseError ->
+                                                R.string.settings_updates_error_generic
+                                        }
+                                        UpdaterUiState.Error(msgRes)
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !isBusy,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = MaterialTheme.shapes.small,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.size(8.dp))
+                        Text(stringResource(R.string.settings_updates_check))
+                    }
+
+                    when (val state = uiState) {
+                        is UpdaterUiState.Available -> {
+                            val asset = state.release.apkAsset
+                            if (asset != null) {
+                                Button(
+                                    onClick = {
+                                        uiState = UpdaterUiState.Downloading(state.release, 0f)
+                                        scope.launch {
+                                            val result = updateChecker.downloadApk(
+                                                asset = asset,
+                                                updatesDir = AppUpdater.updatesCacheDir(context),
+                                                onProgress = { progress ->
+                                                    uiState = UpdaterUiState.Downloading(state.release, progress)
+                                                },
+                                            )
+                                            result.onSuccess { file ->
+                                                triggerInstall(state.release, file)
+                                            }.onFailure {
+                                                uiState = UpdaterUiState.Error(
+                                                    R.string.settings_updates_download_failed,
+                                                    state.release.htmlUrl,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    shape = MaterialTheme.shapes.small,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Download,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.size(8.dp))
+                                    Text(stringResource(R.string.settings_updates_download_install))
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { openUrl(state.release.htmlUrl) },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                shape = MaterialTheme.shapes.small,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.size(8.dp))
+                                Text(stringResource(R.string.settings_updates_open_github))
+                            }
+                        }
+                        is UpdaterUiState.ReadyToInstall -> {
+                            if (state.needsPermission && !AppUpdater.canRequestPackageInstalls(context)) {
+                                Button(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                AppUpdater.createUnknownSourcesSettingsIntent(context),
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    shape = MaterialTheme.shapes.small,
+                                ) {
+                                    Text(stringResource(R.string.settings_updates_allow_permission))
+                                }
+                            }
+                            Button(
+                                onClick = { triggerInstall(state.release, state.apkFile) },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                shape = MaterialTheme.shapes.small,
+                            ) {
+                                Text(stringResource(R.string.settings_updates_install_now))
+                            }
+                        }
+                        UpdaterUiState.NoReleases -> {
+                            OutlinedButton(
+                                onClick = { openUrl(GITHUB_RELEASES_PAGE_URL) },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                shape = MaterialTheme.shapes.small,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.size(8.dp))
+                                Text(stringResource(R.string.settings_updates_open_github))
+                            }
+                        }
+                        is UpdaterUiState.Error -> {
+                            OutlinedButton(
+                                onClick = { openUrl(state.githubUrl) },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                shape = MaterialTheme.shapes.small,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.size(8.dp))
+                                Text(stringResource(R.string.settings_updates_open_github))
+                            }
+                        }
+                        else -> Unit
                     }
                 }
             }
