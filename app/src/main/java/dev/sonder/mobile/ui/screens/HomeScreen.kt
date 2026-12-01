@@ -90,9 +90,7 @@ fun HomeScreen(
     PullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = { scope.launch { fetchHome(isRefresh = true) } },
-        modifier = modifier
-            .fillMaxSize()
-            .background(SonderTokens.Canvas),
+        modifier = modifier.fillMaxSize(),
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),

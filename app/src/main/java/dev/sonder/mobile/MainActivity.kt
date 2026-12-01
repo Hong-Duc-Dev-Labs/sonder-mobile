@@ -51,6 +51,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
@@ -65,6 +66,7 @@ import dev.sonder.mobile.data.RemoteLibraryRepository
 import dev.sonder.mobile.data.SonderApiClient
 import dev.sonder.mobile.playback.Media3PlaybackBackend
 import dev.sonder.mobile.playback.PlaybackClientHolder
+import dev.sonder.mobile.ui.components.AmbientBackdrop
 import dev.sonder.mobile.ui.components.NowPlayingSheet
 import dev.sonder.mobile.ui.screens.AlbumDetailScreen
 import dev.sonder.mobile.ui.screens.ArtistDetailScreen
@@ -164,11 +166,15 @@ private fun SonderMobileApp() {
     }
 
     Box(modifier = Modifier.fillMaxSize().background(SonderTokens.Canvas)) {
+        AmbientBackdrop(
+            artColors = playbackState.currentTrack?.artColors ?: emptyList(),
+            isPlaying = playbackState.isPlaying,
+        )
         Scaffold(
-            containerColor = SonderTokens.Canvas,
+            containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets.safeDrawing,
             bottomBar = {
-                Column(modifier = Modifier.background(SonderTokens.Canvas)) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     MiniPlayerBar(
                         playback = playbackState,
                         artUrl = repository.artUrl(playbackState.currentTrack?.artHash),
@@ -183,7 +189,7 @@ private fun SonderMobileApp() {
                         color = MaterialTheme.colorScheme.outlineVariant,
                     )
                     NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f),
                         tonalElevation = 0.dp,
                     ) {
                         val itemColors = NavigationBarItemDefaults.colors(

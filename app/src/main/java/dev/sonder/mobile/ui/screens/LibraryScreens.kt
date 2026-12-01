@@ -100,9 +100,7 @@ fun LibraryHubScreen(
     var activeTab by remember { mutableStateOf(LibraryTab.Albums) }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(SonderTokens.Canvas),
+        modifier = modifier.fillMaxSize(),
     ) {
         Text(
             text = "Library",
@@ -507,7 +505,7 @@ private fun DetailTopBar(
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = SonderTokens.Canvas,
+            containerColor = Color.Transparent,
             titleContentColor = SonderTokens.Ink,
         ),
         windowInsets = WindowInsets(0),
@@ -528,9 +526,7 @@ fun AlbumDetailScreen(
     }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(SonderTokens.Canvas),
+        modifier = modifier.fillMaxSize(),
     ) {
         DetailTopBar(title = detail?.album?.title ?: "Album", onBack = onBack)
         LazyColumn(
@@ -587,9 +583,7 @@ fun ArtistDetailScreen(
     }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(SonderTokens.Canvas),
+        modifier = modifier.fillMaxSize(),
     ) {
         DetailTopBar(title = detail?.artist?.name ?: "Artist", onBack = onBack)
         LazyColumn(
@@ -663,9 +657,7 @@ fun PlaylistDetailScreen(
     }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(SonderTokens.Canvas),
+        modifier = modifier.fillMaxSize(),
     ) {
         DetailTopBar(title = detail?.playlist?.name ?: "Playlist", onBack = onBack)
         LazyColumn(
@@ -714,7 +706,6 @@ fun SearchScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(SonderTokens.Canvas)
             .padding(horizontal = 16.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

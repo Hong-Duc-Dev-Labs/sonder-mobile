@@ -106,7 +106,11 @@ fun NowPlayingSheet(
     )
 
     Box(modifier = modifier.fillMaxSize()) {
-        AmbientBackdrop(artColors = track.artColors)
+        AmbientBackdrop(
+            artColors = track.artColors,
+            isPlaying = playback.isPlaying,
+            strength = 0.92f,
+        )
 
         Column(
             modifier = Modifier
