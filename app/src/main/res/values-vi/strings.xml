@@ -165,4 +165,10 @@
     <string name="forget_dialog_title">Xoá máy chủ %1$s?</string>
     <string name="forget_dialog_body">Nhạc sẽ dừng phát và thông tin ghép nối đã lưu sẽ bị xoá khỏi thiết bị này.</string>
     <string name="forgotten_snackbar">Đã xoá %1$s</string>
+    <string name="audio_output_section_title">Thiết bị xuất âm thanh</string>
+    <string name="audio_output_system_default">Mặc định hệ thống</string>
+    <string name="audio_output_system_default_active">Tự động · %1$s</string>
+    <string name="audio_output_system_default_idle">Theo định tuyến âm thanh Android</string>
+    <string name="audio_output_usb_detected">Đã phát hiện USB DAC: %1$s</string>
+    <string name="audio_output_no_devices">Chưa phát hiện thiết bị xuất âm thanh</string>
 </resources>

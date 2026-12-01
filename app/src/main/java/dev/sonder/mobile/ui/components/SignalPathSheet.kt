@@ -1,15 +1,23 @@
 package dev.sonder.mobile.ui.components
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BluetoothAudio
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.SettingsInputHdmi
+import androidx.compose.material.icons.filled.Speaker
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -19,25 +27,35 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.sonder.mobile.R
+import dev.sonder.mobile.playback.AudioOutputDevice
+import dev.sonder.mobile.playback.AudioOutputType
 import dev.sonder.mobile.playback.SignalPathState
+import dev.sonder.mobile.playback.formatOutputCapabilities
 import dev.sonder.mobile.ui.theme.SonderFiguresStyle
 
 /**
  * Truthful Signal Path modal sheet showing Source -> Transport -> Android Output
- * (`USB Bit-Perfect` vs `OS Mixer`), pairing semantic colors with icons and labels.
+ * (`USB Bit-Perfect` vs `OS Mixer`) plus an interactive Audio Output switcher.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SignalPathSheet(
     signalPath: SignalPathState,
+    availableOutputs: List<AudioOutputDevice> = emptyList(),
+    selectedOutputId: Int? = null,
+    activeOutput: AudioOutputDevice? = null,
+    onSelectOutput: (Int?) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(
@@ -49,10 +67,11 @@ fun SignalPathSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
+            androidx.compose.foundation.layout.Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -126,7 +145,132 @@ fun SignalPathSheet(
                 }
             }
 
+            Text(
+                text = stringResource(R.string.audio_output_section_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+
+            AudioOutputSwitcherList(
+                availableOutputs = availableOutputs,
+                selectedOutputId = selectedOutputId,
+                activeOutput = activeOutput,
+                onSelectOutput = onSelectOutput,
+            )
+
             Spacer(Modifier.height(16.dp))
         }
     }
+}
+
+@Composable
+fun AudioOutputSwitcherList(
+    availableOutputs: List<AudioOutputDevice>,
+    selectedOutputId: Int?,
+    activeOutput: AudioOutputDevice?,
+    onSelectOutput: (Int?) -> Unit,
+) {
+    SonderGroupedListContainer {
+        val defaultSelected = selectedOutputId == null
+        ListItem(
+            modifier = Modifier.clickable { onSelectOutput(null) },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Default.Tune,
+                    contentDescription = null,
+                    tint = if (defaultSelected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            },
+            headlineContent = {
+                Text(
+                    text = stringResource(R.string.audio_output_system_default),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            supportingContent = {
+                val subtitle = if (defaultSelected && activeOutput != null) {
+                    stringResource(R.string.audio_output_system_default_active, activeOutput.name)
+                } else {
+                    stringResource(R.string.audio_output_system_default_idle)
+                }
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            trailingContent = {
+                RadioButton(
+                    selected = defaultSelected,
+                    onClick = { onSelectOutput(null) },
+                )
+            },
+        )
+
+        availableOutputs.forEach { device ->
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            val isSelected = selectedOutputId == device.id
+            val isActive = activeOutput?.id == device.id
+            val caps = formatOutputCapabilities(device)
+            ListItem(
+                modifier = Modifier.clickable { onSelectOutput(device.id) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                leadingContent = {
+                    Icon(
+                        imageVector = outputDeviceIcon(device.type),
+                        contentDescription = null,
+                        tint = when {
+                            isSelected || isActive -> MaterialTheme.colorScheme.secondary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                },
+                headlineContent = {
+                    Text(
+                        text = device.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                supportingContent = if (caps.isNotEmpty()) {
+                    {
+                        Text(
+                            text = caps,
+                            style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
+                    null
+                },
+                trailingContent = {
+                    RadioButton(
+                        selected = isSelected,
+                        onClick = { onSelectOutput(device.id) },
+                    )
+                },
+            )
+        }
+    }
+}
+
+fun outputDeviceIcon(type: AudioOutputType): ImageVector = when (type) {
+    AudioOutputType.USB_DAC -> Icons.Default.Usb
+    AudioOutputType.BLUETOOTH -> Icons.Default.BluetoothAudio
+    AudioOutputType.WIRED -> Icons.Default.Headphones
+    AudioOutputType.HDMI -> Icons.Default.SettingsInputHdmi
+    AudioOutputType.SPEAKER, AudioOutputType.OTHER -> Icons.Default.Speaker
 }

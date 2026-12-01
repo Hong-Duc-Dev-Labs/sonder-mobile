@@ -249,6 +249,10 @@ fun NowPlayingSheet(
         if (showSignalPath) {
             SignalPathSheet(
                 signalPath = playback.signalPath,
+                availableOutputs = playback.availableOutputs,
+                selectedOutputId = playback.selectedOutputId,
+                activeOutput = playback.activeOutput,
+                onSelectOutput = { backend.selectAudioOutput(it) },
                 onDismiss = { showSignalPath = false },
             )
         }
