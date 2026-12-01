@@ -300,6 +300,7 @@ private class RustMediaSessionPlayer(
 class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val usbHelper = UsbBitPerfectHelper(context)
+    private val usbDirectController = UsbDirectController(context)
     private val _state = MutableStateFlow(PlaybackState())
     override val state: StateFlow<PlaybackState> = _state.asStateFlow()
 
@@ -571,6 +572,21 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
         refreshAudioOutputsAndSignalPath()
     }
 
+    override fun setUsbDirectEnabled(enabled: Boolean) {
+        val dac = usbDirectController.findAudioDac()
+        _state.update {
+            it.copy(
+                usbDirectEnabled = enabled,
+                usbDirectPermissionNeeded = enabled && dac != null && !dac.hasPermission,
+                usbDirectDacName = dac?.displayName,
+            )
+        }
+    }
+
+    override fun requestUsbDirectPermission() {
+        usbDirectController.requestPermission()
+    }
+
     private fun sendSelectOutputCommand(ctrl: MediaController, deviceId: Int?) {
         val args = Bundle().apply {
             if (deviceId != null) {
@@ -603,12 +619,15 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
             currentState.signalPath
         }
 
+        val dac = usbDirectController.findAudioDac()
         _state.update {
             it.copy(
                 availableOutputs = snapshot.outputs,
                 selectedOutputId = effectiveSelected,
                 activeOutput = snapshot.activeOutput,
                 signalPath = updatedSignalPath,
+                usbDirectPermissionNeeded = it.usbDirectEnabled && dac != null && !dac.hasPermission,
+                usbDirectDacName = dac?.displayName,
             )
         }
     }

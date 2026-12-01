@@ -284,6 +284,7 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
     val localAlbumCount by localDb.albumDao().observeAlbumCount().collectAsState(initial = 0)
     val scanProgress by localScanner.progress.collectAsState()
     val sourceMode by sourcePrefs.sourceModeFlow.collectAsState(initial = LibrarySourceMode.Auto)
+    val usbDirectEnabled by sourcePrefs.usbDirectEnabledFlow.collectAsState(initial = false)
 
     val activeSource = resolveActiveLibrarySource(
         mode = sourceMode,
@@ -300,6 +301,10 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
 
     val playback = remember(context) { HybridPlaybackBackend(context) }
     val playbackState by playback.state.collectAsState()
+
+    LaunchedEffect(usbDirectEnabled) {
+        playback.setUsbDirectEnabled(usbDirectEnabled)
+    }
 
     DisposableEffect(playback) {
         onDispose { playback.release() }
@@ -668,6 +673,12 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                                             scope.launch { localScanner.removeRoot(rootId) }
                                         },
                                         onSelectAudioOutput = { playback.selectAudioOutput(it) },
+                                        usbDirectEnabled = usbDirectEnabled,
+                                        onToggleUsbDirect = { enabled ->
+                                            scope.launch { sourcePrefs.setUsbDirectEnabled(enabled) }
+                                            playback.setUsbDirectEnabled(enabled)
+                                        },
+                                        onRequestUsbPermission = { playback.requestUsbDirectPermission() },
                                     )
                                     else -> Unit
                                 }

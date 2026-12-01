@@ -1,9 +1,11 @@
 mod decoder;
 mod probe;
+mod usb_sink;
 
 use std::fs::File;
 
 pub use decoder::RustAudioDecoder;
+pub use usb_sink::UsbDirectAudioSink;
 
 uniffi::setup_scaffolding!();
 

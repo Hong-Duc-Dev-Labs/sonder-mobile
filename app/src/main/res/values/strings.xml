@@ -193,4 +193,8 @@
     <string name="audio_output_system_default_idle">Follow Android media routing</string>
     <string name="audio_output_usb_detected">USB DAC detected: %1$s</string>
     <string name="audio_output_no_devices">No audio output devices detected</string>
+    <string name="usb_direct_title">USB Direct Mode (Bit-Perfect)</string>
+    <string name="usb_direct_body">Bypass Android OS mixer via USB Host UAC1/UAC2 isochronous output.</string>
+    <string name="usb_direct_permission_needed">USB Host permission required for %1$s</string>
+    <string name="usb_direct_grant_action">Grant USB Access</string>
 </resources>

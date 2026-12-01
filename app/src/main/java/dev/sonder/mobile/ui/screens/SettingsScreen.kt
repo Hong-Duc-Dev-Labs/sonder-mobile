@@ -72,6 +72,7 @@ import dev.sonder.mobile.ui.components.AudioOutputSwitcherList
 import dev.sonder.mobile.ui.components.LocalSonderBottomContentPadding
 import dev.sonder.mobile.ui.components.SonderGroupedListContainer
 import dev.sonder.mobile.ui.components.SonderLoadingIndicator
+import dev.sonder.mobile.ui.components.UsbDirectModeCard
 import dev.sonder.mobile.ui.theme.SonderFiguresStyle
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -85,6 +86,9 @@ fun SettingsScreen(
     onDisconnect: () -> Unit,
     onForgetServer: () -> Unit,
     onSelectAudioOutput: (Int?) -> Unit = {},
+    usbDirectEnabled: Boolean = playbackState.usbDirectEnabled,
+    onToggleUsbDirect: (Boolean) -> Unit = {},
+    onRequestUsbPermission: () -> Unit = {},
     modifier: Modifier = Modifier,
     localRoots: List<LocalRootEntity> = emptyList(),
     localAlbumCount: Int = 0,
@@ -388,6 +392,13 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.secondary,
                             )
                         }
+                        UsbDirectModeCard(
+                            enabled = usbDirectEnabled,
+                            permissionNeeded = playbackState.usbDirectPermissionNeeded,
+                            dacName = playbackState.usbDirectDacName ?: usbDac?.name,
+                            onToggle = onToggleUsbDirect,
+                            onRequestPermission = onRequestUsbPermission,
+                        )
                         AudioOutputSwitcherList(
                             availableOutputs = playbackState.availableOutputs,
                             selectedOutputId = playbackState.selectedOutputId,

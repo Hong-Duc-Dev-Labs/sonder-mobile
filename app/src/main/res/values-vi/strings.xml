@@ -191,4 +191,8 @@
     <string name="audio_output_system_default_idle">Theo định tuyến âm thanh Android</string>
     <string name="audio_output_usb_detected">Đã phát hiện USB DAC: %1$s</string>
     <string name="audio_output_no_devices">Chưa phát hiện thiết bị xuất âm thanh</string>
+    <string name="usb_direct_title">USB Direct Mode (Bit-Perfect)</string>
+    <string name="usb_direct_body">Bỏ qua bộ trộn Android qua luồng USB Host UAC1/UAC2 trực tiếp.</string>
+    <string name="usb_direct_permission_needed">Cần cấp quyền USB Host cho %1$s</string>
+    <string name="usb_direct_grant_action">Cấp quyền USB</string>
 </resources>

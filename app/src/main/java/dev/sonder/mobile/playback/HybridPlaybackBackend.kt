@@ -82,6 +82,15 @@ class HybridPlaybackBackend(context: Context) : PlaybackBackend {
         rust.selectAudioOutput(deviceId)
     }
 
+    override fun setUsbDirectEnabled(enabled: Boolean) {
+        media3.setUsbDirectEnabled(enabled)
+        rust.setUsbDirectEnabled(enabled)
+    }
+
+    override fun requestUsbDirectPermission() {
+        rust.requestUsbDirectPermission()
+    }
+
     override fun stop() {
         media3.stop()
         rust.stop()

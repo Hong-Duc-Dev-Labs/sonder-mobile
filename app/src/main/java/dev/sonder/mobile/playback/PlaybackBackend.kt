@@ -34,6 +34,8 @@ data class UsbOutputStatus(
     val supportedSampleRates: List<Int> = emptyList(),
     val supportedBitDepths: List<Int> = emptyList(),
     val osMixerActive: Boolean = !bitPerfectActive,
+    val isUsbDirect: Boolean = false,
+    val uacLabel: String? = null,
 )
 
 data class SignalPathStage(
@@ -69,6 +71,10 @@ data class PlaybackState(
     val availableOutputs: List<AudioOutputDevice> = emptyList(),
     val selectedOutputId: Int? = null,
     val activeOutput: AudioOutputDevice? = null,
+    val usbDirectEnabled: Boolean = false,
+    val usbDirectPermissionNeeded: Boolean = false,
+    val usbDirectDacName: String? = null,
+    val usbDirectActive: Boolean = false,
 ) {
     val currentTrack: TrackDto?
         get() = queue.getOrNull(currentIndex)
@@ -100,6 +106,8 @@ interface PlaybackBackend {
     fun removeFromQueue(index: Int)
     fun moveQueueItem(fromIndex: Int, toIndex: Int)
     fun selectAudioOutput(deviceId: Int?)
+    fun setUsbDirectEnabled(enabled: Boolean) {}
+    fun requestUsbDirectPermission() {}
     fun stop()
     fun release()
 }
@@ -218,9 +226,17 @@ fun computeSignalPath(
     }
 
     val bitPerfect = usbOutput.isUsbDac && usbOutput.bitPerfectActive
+    val uacTag = usbOutput.uacLabel?.takeIf { it.isNotBlank() } ?: "UAC"
     val summary = when {
+        track.isDsd && bitPerfect && usbOutput.isUsbDirect ->
+            "Bit-Perfect · USB Host Direct ($uacTag) · DSD → 176.4 kHz / 24-bit"
         track.isDsd && bitPerfect -> "Bit-Perfect · DSD → 176.4 kHz / 24-bit"
         track.isDsd -> "Lossless DSD → PCM · 176.4 kHz / 24-bit"
+        bitPerfect && usbOutput.isUsbDirect -> {
+            val outRateStr = usbOutput.negotiatedSampleRate?.let(::formatRate) ?: rateStr
+            val outDepthStr = usbOutput.negotiatedBitDepth?.let { "$it-bit" } ?: depthStr
+            "Bit-Perfect · USB Host Direct ($uacTag) · $outRateStr / $outDepthStr"
+        }
         bitPerfect -> "Bit-Perfect · $rateStr / $depthStr"
         isLocalSource || usingRustDecoder -> "Lossless Local · $rateStr / $depthStr"
         else -> "Lossless Stream · $rateStr / $depthStr"
@@ -241,6 +257,14 @@ fun formatOutputStageDetail(usbOutput: UsbOutputStatus): String {
     }.joinToString(" / ")
 
     return when {
+        usbOutput.isUsbDac && usbOutput.bitPerfectActive && usbOutput.isUsbDirect -> {
+            val uacTag = usbOutput.uacLabel?.takeIf { it.isNotBlank() } ?: "UAC"
+            if (negotiatedSpec.isNotEmpty()) {
+                "${usbOutput.deviceName} · USB Host Direct ($uacTag · $negotiatedSpec)"
+            } else {
+                "${usbOutput.deviceName} · USB Host Direct ($uacTag)"
+            }
+        }
         usbOutput.isUsbDac && usbOutput.bitPerfectActive ->
             if (negotiatedSpec.isNotEmpty()) {
                 "${usbOutput.deviceName} · USB Bit-Perfect ($negotiatedSpec)"

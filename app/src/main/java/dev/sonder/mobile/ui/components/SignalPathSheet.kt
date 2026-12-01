@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -28,6 +29,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -55,6 +57,11 @@ fun SignalPathSheet(
     availableOutputs: List<AudioOutputDevice> = emptyList(),
     selectedOutputId: Int? = null,
     activeOutput: AudioOutputDevice? = null,
+    usbDirectEnabled: Boolean = false,
+    usbDirectPermissionNeeded: Boolean = false,
+    usbDirectDacName: String? = null,
+    onToggleUsbDirect: (Boolean) -> Unit = {},
+    onRequestUsbPermission: () -> Unit = {},
     onSelectOutput: (Int?) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
@@ -151,6 +158,14 @@ fun SignalPathSheet(
                 color = MaterialTheme.colorScheme.onSurface,
             )
 
+            UsbDirectModeCard(
+                enabled = usbDirectEnabled,
+                permissionNeeded = usbDirectPermissionNeeded,
+                dacName = usbDirectDacName,
+                onToggle = onToggleUsbDirect,
+                onRequestPermission = onRequestUsbPermission,
+            )
+
             AudioOutputSwitcherList(
                 availableOutputs = availableOutputs,
                 selectedOutputId = selectedOutputId,
@@ -159,6 +174,78 @@ fun SignalPathSheet(
             )
 
             Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+fun UsbDirectModeCard(
+    enabled: Boolean,
+    permissionNeeded: Boolean,
+    dacName: String?,
+    onToggle: (Boolean) -> Unit,
+    onRequestPermission: () -> Unit,
+) {
+    SonderGroupedListContainer {
+        ListItem(
+            modifier = Modifier.clickable { onToggle(!enabled) },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Default.Usb,
+                    contentDescription = null,
+                    tint = if (enabled) {
+                        MaterialTheme.colorScheme.secondary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            },
+            headlineContent = {
+                Text(
+                    text = stringResource(R.string.usb_direct_title),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            supportingContent = {
+                Text(
+                    text = if (enabled && permissionNeeded) {
+                        stringResource(
+                            R.string.usb_direct_permission_needed,
+                            dacName ?: "USB DAC",
+                        )
+                    } else {
+                        stringResource(R.string.usb_direct_body)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (enabled && permissionNeeded) {
+                        MaterialTheme.colorScheme.tertiary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            },
+            trailingContent = {
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = onToggle,
+                )
+            },
+        )
+        if (enabled && permissionNeeded) {
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                FilledTonalButton(onClick = onRequestPermission) {
+                    Text(stringResource(R.string.usb_direct_grant_action))
+                }
+            }
         }
     }
 }

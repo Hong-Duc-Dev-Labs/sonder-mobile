@@ -25,16 +25,19 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import uniffi.sonder_mobile_core.RustAudioDecoder
+import uniffi.sonder_mobile_core.UsbDirectAudioSink
 import kotlin.random.Random
 
 /**
  * Native Rust [PlaybackBackend] streaming PCM and DSD-to-PCM decoded via `sonder-decode` /
- * `sonder-dsp` (UniFFI) into Android [AudioTrack], paired with [UsbBitPerfectHelper] and
- * [SonderPlaybackService]'s [androidx.media3.session.MediaSession].
+ * `sonder-dsp` (UniFFI) into Android [AudioTrack] or [UsbDirectAudioSink], paired with
+ * [UsbBitPerfectHelper], [UsbDirectController], and [SonderPlaybackService]'s
+ * [androidx.media3.session.MediaSession].
  */
 class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val usbHelper = UsbBitPerfectHelper(context)
+    private val usbDirectController = UsbDirectController(context)
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
     private val _state = MutableStateFlow(PlaybackState())
@@ -50,10 +53,19 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
     private var pausedByUser = false
 
     @Volatile
+    private var usbDirectEnabled = false
+
+    @Volatile
     private var activeDecoder: RustAudioDecoder? = null
 
     @Volatile
     private var activeTrack: AudioTrack? = null
+
+    @Volatile
+    private var activeUsbSink: UsbDirectAudioSink? = null
+
+    @Volatile
+    private var activeUsbSession: UsbDirectSession? = null
 
     private var playbackJob: Job? = null
     private var noisyReceiverRegistered = false
@@ -83,6 +95,23 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
         usbHelper.registerDeviceCallback {
             refreshAudioOutputsAndSignalPath()
         }
+        usbDirectController.registerCallbacks(
+            onTopologyChanged = {
+                if (usbDirectController.findAudioDac() == null && activeUsbSink != null) {
+                    closeUsbDirectResources()
+                }
+                refreshAudioOutputsAndSignalPath()
+            },
+            onPermissionResult = { granted ->
+                refreshAudioOutputsAndSignalPath()
+                if (granted && usbDirectEnabled) {
+                    val cur = _state.value
+                    if (cur.currentTrack != null && activeUsbSink == null) {
+                        restartCurrentTrackPreservingPosition()
+                    }
+                }
+            },
+        )
     }
 
     override fun playQueue(
@@ -98,20 +127,21 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
         startTrackAt(tracks, startIndex)
     }
 
-    private fun startTrackAt(tracks: List<TrackDto>, index: Int) {
+    private fun startTrackAt(tracks: List<TrackDto>, index: Int, initialSeekMs: Long = 0L) {
         val track = tracks.getOrNull(index) ?: return
         stopCurrentEngine()
 
         val selectedId = _state.value.selectedOutputId
         val snapshot = usbHelper.discoverOutputs(selectedId)
         val usbPreview = usbHelper.negotiateForTrack(track.sampleRate, track.bitDepth, selectedId)
+        val dacInfo = usbDirectController.findAudioDac()
         _state.update {
             it.copy(
                 queue = tracks,
                 currentIndex = index,
                 isPlaying = false,
                 isBuffering = true,
-                positionMs = 0L,
+                positionMs = initialSeekMs,
                 durationMs = track.durationMs,
                 errorMessage = null,
                 signalPath = computeSignalPath(
@@ -122,15 +152,19 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                 ),
                 availableOutputs = snapshot.outputs,
                 activeOutput = snapshot.activeOutput,
+                usbDirectEnabled = usbDirectEnabled,
+                usbDirectPermissionNeeded = usbDirectEnabled && dacInfo != null && !dacInfo.hasPermission,
+                usbDirectDacName = dacInfo?.displayName,
+                usbDirectActive = false,
             )
         }
 
         playbackJob = scope.launch {
-            runTrackLoop(track, index)
+            runTrackLoop(track, index, initialSeekMs)
         }
     }
 
-    private suspend fun runTrackLoop(track: TrackDto, trackIndex: Int) {
+    private suspend fun runTrackLoop(track: TrackDto, trackIndex: Int, initialSeekMs: Long = 0L) {
         val url = streamUrlResolver(track.id)
         val decoder = openDecoder(url, track.format)
         if (decoder == null) {
@@ -142,6 +176,10 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                 )
             }
             return
+        }
+
+        if (initialSeekMs > 0L) {
+            runCatching { decoder.seekMs(initialSeekMs.toULong()) }
         }
 
         synchronized(stateLock) {
@@ -156,6 +194,111 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
 
             val selectedId = _state.value.selectedOutputId
             val snapshot = usbHelper.discoverOutputs(selectedId)
+
+            val usbSession = if (usbDirectEnabled) {
+                usbDirectController.openSession(outRate, sourceBits, channels)
+            } else {
+                null
+            }
+            val usbSink = usbSession?.let { sess ->
+                RustCoreBridge.openUsbDirectSink(
+                    fd = sess.fd,
+                    endpointAddress = sess.altSetting.endpoint.address,
+                    maxPacketSize = sess.altSetting.endpoint.maxPacketSize,
+                    interval = sess.altSetting.endpoint.interval,
+                    isUac2 = sess.isUac2,
+                    sampleRate = sess.sampleRate,
+                    channels = channels,
+                    subslotSize = sess.subslotSize,
+                ) ?: run {
+                    sess.close()
+                    null
+                }
+            }
+
+            if (usbSession != null && usbSink != null) {
+                synchronized(stateLock) {
+                    activeUsbSession = usbSession
+                    activeUsbSink = usbSink
+                }
+                usbSink.setPaused(pausedByUser)
+                requestAudioFocus()
+                registerNoisyReceiver()
+
+                val directUsbStatus = UsbOutputStatus(
+                    deviceName = usbSession.deviceName,
+                    isUsbDac = true,
+                    bitPerfectActive = true,
+                    negotiatedSampleRate = usbSession.sampleRate,
+                    negotiatedBitDepth = usbSession.bitDepth,
+                    outputType = AudioOutputType.USB_DAC,
+                    isUsbDirect = true,
+                    uacLabel = usbSession.uacLabel,
+                )
+                val targetBits = (usbSession.subslotSize * 8).toUInt()
+
+                _state.update {
+                    it.copy(
+                        isPlaying = !pausedByUser,
+                        isBuffering = false,
+                        durationMs = info.durationMs.toLong().takeIf { d -> d > 0L } ?: track.durationMs,
+                        errorMessage = null,
+                        signalPath = computeSignalPath(
+                            track = track,
+                            usbOutput = directUsbStatus,
+                            isLocalSource = true,
+                            usingRustDecoder = true,
+                        ),
+                        availableOutputs = snapshot.outputs,
+                        activeOutput = snapshot.activeOutput,
+                        usbDirectEnabled = usbDirectEnabled,
+                        usbDirectPermissionNeeded = false,
+                        usbDirectDacName = usbSession.deviceName,
+                        usbDirectActive = true,
+                    )
+                }
+
+                var lastPositionUpdate = 0L
+                var usbFailed = false
+                while (scope.isActive) {
+                    if (pausedByUser) {
+                        delay(40L)
+                        continue
+                    }
+
+                    val bytes = synchronized(stateLock) {
+                        activeDecoder?.readPcmBytes(targetBits, CHUNK_FRAMES)
+                    } ?: break
+
+                    if (bytes.isEmpty()) {
+                        delay(150L) // Let ring buffer drain to DAC
+                        closeUsbDirectResources()
+                        advanceAfterCompletion(trackIndex)
+                        return
+                    }
+
+                    val writeOk = runCatching { usbSink.writePcm(bytes) }.isSuccess
+                    if (!writeOk) {
+                        usbFailed = true
+                        break
+                    }
+
+                    val now = System.currentTimeMillis()
+                    if (now - lastPositionUpdate >= 200L) {
+                        lastPositionUpdate = now
+                        val posMs = synchronized(stateLock) {
+                            activeDecoder?.positionMs()?.toLong()
+                        } ?: 0L
+                        _state.update { it.copy(positionMs = posMs) }
+                    }
+                }
+
+                if (!usbFailed) return
+                // USB detached or write failed mid-stream: fall back gracefully to AudioTrack
+                closeUsbDirectResources()
+                _state.update { it.copy(usbDirectActive = false) }
+            }
+
             val usbStatus = usbHelper.negotiateForTrack(outRate, sourceBits, selectedId)
             val (encoding, targetBits, bytesPerSample) = choosePcmFormat(sourceBits, usbStatus)
 
@@ -194,6 +337,7 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                 audioTrack.play()
             }
 
+            val dacInfo = usbDirectController.findAudioDac()
             _state.update {
                 it.copy(
                     isPlaying = !pausedByUser,
@@ -208,6 +352,10 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                     ),
                     availableOutputs = snapshot.outputs,
                     activeOutput = snapshot.activeOutput,
+                    usbDirectEnabled = usbDirectEnabled,
+                    usbDirectPermissionNeeded = usbDirectEnabled && dacInfo != null && !dacInfo.hasPermission,
+                    usbDirectDacName = dacInfo?.displayName,
+                    usbDirectActive = false,
                 )
             }
 
@@ -377,6 +525,7 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
         pausedByUser = false
         synchronized(stateLock) {
             requestAudioFocus()
+            runCatching { activeUsbSink?.setPaused(false) }
             runCatching { activeTrack?.play() }
         }
         if (_state.value.currentTrack != null) {
@@ -387,6 +536,7 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
     override fun pause() {
         pausedByUser = true
         synchronized(stateLock) {
+            runCatching { activeUsbSink?.setPaused(true) }
             runCatching { activeTrack?.pause() }
         }
         _state.update { it.copy(isPlaying = false) }
@@ -401,6 +551,7 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
         synchronized(stateLock) {
             runCatching {
                 activeDecoder?.seekMs(clamped.toULong())
+                activeUsbSink?.flush()
                 activeTrack?.flush()
             }
         }
@@ -500,6 +651,33 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
         refreshAudioOutputsAndSignalPath()
     }
 
+    override fun setUsbDirectEnabled(enabled: Boolean) {
+        if (usbDirectEnabled == enabled) return
+        usbDirectEnabled = enabled
+        if (enabled) {
+            val dac = usbDirectController.findAudioDac()
+            if (dac != null && !dac.hasPermission) {
+                usbDirectController.requestPermission()
+            }
+        }
+        refreshAudioOutputsAndSignalPath()
+        if (_state.value.currentTrack != null) {
+            restartCurrentTrackPreservingPosition()
+        }
+    }
+
+    override fun requestUsbDirectPermission() {
+        usbDirectController.requestPermission()
+    }
+
+    private fun restartCurrentTrackPreservingPosition() {
+        val cur = _state.value
+        val queue = cur.queue
+        val idx = cur.currentIndex
+        if (queue.isEmpty() || idx !in queue.indices) return
+        startTrackAt(queue, idx, initialSeekMs = cur.positionMs)
+    }
+
     private fun refreshAudioOutputsAndSignalPath() {
         val currentState = _state.value
         val currentSelected = currentState.selectedOutputId
@@ -514,9 +692,26 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
             currentSelected
         }
 
+        val dacInfo = usbDirectController.findAudioDac()
+        val activeSession = activeUsbSession
+        val usbDirectActiveNow = activeSession != null && activeUsbSink != null
+
         val track = currentState.currentTrack
         val updatedSignalPath = if (track != null) {
-            val usbStatus = usbHelper.negotiateForTrack(track.sampleRate, track.bitDepth, effectiveSelected)
+            val usbStatus = if (usbDirectActiveNow && activeSession != null) {
+                UsbOutputStatus(
+                    deviceName = activeSession.deviceName,
+                    isUsbDac = true,
+                    bitPerfectActive = true,
+                    negotiatedSampleRate = activeSession.sampleRate,
+                    negotiatedBitDepth = activeSession.bitDepth,
+                    outputType = AudioOutputType.USB_DAC,
+                    isUsbDirect = true,
+                    uacLabel = activeSession.uacLabel,
+                )
+            } else {
+                usbHelper.negotiateForTrack(track.sampleRate, track.bitDepth, effectiveSelected)
+            }
             computeSignalPath(
                 track = track,
                 usbOutput = usbStatus,
@@ -533,6 +728,10 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                 selectedOutputId = effectiveSelected,
                 activeOutput = snapshot.activeOutput,
                 signalPath = updatedSignalPath,
+                usbDirectEnabled = usbDirectEnabled,
+                usbDirectPermissionNeeded = usbDirectEnabled && dacInfo != null && !dacInfo.hasPermission,
+                usbDirectDacName = dacInfo?.displayName,
+                usbDirectActive = usbDirectActiveNow,
             )
         }
     }
@@ -555,6 +754,7 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
 
     override fun release() {
         usbHelper.unregisterDeviceCallback()
+        usbDirectController.unregisterCallbacks()
         stopCurrentEngine()
         scope.cancel()
     }
@@ -567,7 +767,20 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
         unregisterNoisyReceiver()
     }
 
+    private fun closeUsbDirectResources() {
+        synchronized(stateLock) {
+            runCatching {
+                activeUsbSink?.closeSink()
+                activeUsbSink?.close()
+            }
+            activeUsbSink = null
+            runCatching { activeUsbSession?.close() }
+            activeUsbSession = null
+        }
+    }
+
     private fun closeCurrentResources() {
+        closeUsbDirectResources()
         synchronized(stateLock) {
             runCatching {
                 activeTrack?.pause()

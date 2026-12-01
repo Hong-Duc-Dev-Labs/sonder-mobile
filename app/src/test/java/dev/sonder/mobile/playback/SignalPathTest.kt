@@ -192,4 +192,29 @@ class SignalPathTest {
         assertTrue(path.stages.any { it.title == "Rust Decode" })
         assertFalse(path.stages.any { it.title == "Server Decode" })
     }
+
+    @Test
+    fun usbHostDirectReportsBitPerfectUac2AndUac1() {
+        val path = computeSignalPath(
+            track = sampleTrack("flac"),
+            usbOutput = UsbOutputStatus(
+                deviceName = "TP35",
+                isUsbDac = true,
+                bitPerfectActive = true,
+                negotiatedSampleRate = 96_000,
+                negotiatedBitDepth = 24,
+                outputType = AudioOutputType.USB_DAC,
+                isUsbDirect = true,
+                uacLabel = "UAC2",
+            ),
+            isLocalSource = true,
+            usingRustDecoder = true,
+        )
+        assertTrue(path.isBitPerfect)
+        assertTrue(path.isLossless)
+        assertEquals("Bit-Perfect · USB Host Direct (UAC2) · 96 kHz / 24-bit", path.summary)
+        val outputStage = path.stages.last()
+        assertEquals("TP35 · USB Host Direct (UAC2 · 96 kHz / 24-bit)", outputStage.detail)
+        assertTrue(outputStage.isLossless)
+    }
 }

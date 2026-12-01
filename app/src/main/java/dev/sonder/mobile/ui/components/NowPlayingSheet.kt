@@ -252,6 +252,11 @@ fun NowPlayingSheet(
                 availableOutputs = playback.availableOutputs,
                 selectedOutputId = playback.selectedOutputId,
                 activeOutput = playback.activeOutput,
+                usbDirectEnabled = playback.usbDirectEnabled,
+                usbDirectPermissionNeeded = playback.usbDirectPermissionNeeded,
+                usbDirectDacName = playback.usbDirectDacName,
+                onToggleUsbDirect = { enabled -> backend.setUsbDirectEnabled(enabled) },
+                onRequestUsbPermission = { backend.requestUsbDirectPermission() },
                 onSelectOutput = { backend.selectAudioOutput(it) },
                 onDismiss = { showSignalPath = false },
             )
