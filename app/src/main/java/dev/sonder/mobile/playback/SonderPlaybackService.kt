@@ -11,6 +11,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -62,7 +63,8 @@ class SonderPlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
-        val dataSourceFactory = OkHttpDataSource.Factory(PlaybackClientHolder.dynamicCallFactory)
+        val httpDataSourceFactory = OkHttpDataSource.Factory(PlaybackClientHolder.dynamicCallFactory)
+        val dataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
         val mediaSourceFactory = DefaultMediaSourceFactory(this)
             .setDataSourceFactory(dataSourceFactory)
 
@@ -105,6 +107,7 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
     private var controller: MediaController? = null
     private var positionJob: Job? = null
     private var pendingPlayAction: (() -> Unit)? = null
+    private var queueIsLocalSource: Boolean = false
 
     init {
         scope.launch {
@@ -152,7 +155,7 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
                     positionMs = 0L,
                     durationMs = track?.durationMs ?: ctrl.duration.coerceAtLeast(0L),
                     errorMessage = null,
-                    signalPath = computeSignalPath(track, usbStatus),
+                    signalPath = computeSignalPath(track, usbStatus, isLocalSource = queueIsLocalSource),
                 )
             }
         }
@@ -194,6 +197,8 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
     ) {
         if (tracks.isEmpty() || startIndex !in tracks.indices) return
         val selected = tracks[startIndex]
+        val selectedUrl = streamUrlOf(selected.id)
+        queueIsLocalSource = selectedUrl.startsWith("content://") || selectedUrl.startsWith("file://")
         if (selected.isDsd) {
             _state.update {
                 it.copy(
@@ -201,7 +206,7 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
                     currentIndex = startIndex,
                     isPlaying = false,
                     errorMessage = "DSD playback is not supported in v1.",
-                    signalPath = computeSignalPath(selected, UsbOutputStatus()),
+                    signalPath = computeSignalPath(selected, UsbOutputStatus(), isLocalSource = queueIsLocalSource),
                 )
             }
             return
@@ -215,7 +220,7 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
                 positionMs = 0L,
                 durationMs = selected.durationMs,
                 errorMessage = null,
-                signalPath = computeSignalPath(selected, usbStatus),
+                signalPath = computeSignalPath(selected, usbStatus, isLocalSource = queueIsLocalSource),
             )
         }
 
@@ -309,7 +314,7 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
                 positionMs = 0L,
                 durationMs = track.durationMs,
                 errorMessage = null,
-                signalPath = computeSignalPath(track, usb),
+                signalPath = computeSignalPath(track, usb, isLocalSource = queueIsLocalSource),
             )
         }
     }

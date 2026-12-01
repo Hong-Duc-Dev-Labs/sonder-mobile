@@ -165,4 +165,23 @@
     <string name="forget_dialog_title">Xoá máy chủ %1$s?</string>
     <string name="forget_dialog_body">Nhạc sẽ dừng phát và thông tin ghép nối đã lưu sẽ bị xoá khỏi thiết bị này.</string>
     <string name="forgotten_snackbar">Đã xoá %1$s</string>
+
+    <string name="status_local_library">Thư viện nội bộ</string>
+    <string name="action_add_local_folder">Thêm thư mục nhạc</string>
+    <string name="settings_section_local">Thư viện nhạc trên máy</string>
+    <string name="settings_local_empty_title">Chưa có thư mục nhạc nào</string>
+    <string name="settings_local_empty_body">Chọn thư mục nhạc trên máy hoặc thẻ nhớ, hoặc quét MediaStore để phát FLAC/WAV offline.</string>
+    <string name="settings_local_stats">%1$d album · %2$d bài hát</string>
+    <string name="settings_action_add_folder">Thêm thư mục</string>
+    <string name="settings_action_scan_mediastore">Quét MediaStore</string>
+    <string name="settings_action_rescan">Quét lại thư viện</string>
+    <string name="settings_action_remove_folder">Xoá thư mục</string>
+    <string name="settings_scan_progress">Đang quét %1$s (%2$d/%3$d)…</string>
+    <string name="settings_scan_walking">Đang quét %1$s…</string>
+    <string name="settings_scan_done">Quét xong: +%1$d mới, %2$d cập nhật, %3$d đã xoá</string>
+    <string name="settings_source_mode_title">Nguồn thư viện</string>
+    <string name="source_mode_auto">Tự động</string>
+    <string name="source_mode_local">Trên máy</string>
+    <string name="source_mode_desktop">Máy tính</string>
+    <string name="local_scan_permission_denied">Cần quyền truy cập âm thanh để quét MediaStore.</string>
 </resources>

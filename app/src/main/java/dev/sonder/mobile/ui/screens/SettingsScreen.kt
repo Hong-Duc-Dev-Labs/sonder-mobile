@@ -19,10 +19,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -32,10 +36,15 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -56,6 +65,9 @@ import dev.sonder.mobile.R
 import dev.sonder.mobile.data.DesktopConnectionReducer
 import dev.sonder.mobile.data.DesktopConnectionState
 import dev.sonder.mobile.data.DesktopReachability
+import dev.sonder.mobile.data.local.LibrarySourceMode
+import dev.sonder.mobile.data.local.LocalRootEntity
+import dev.sonder.mobile.data.local.ScanProgressState
 import dev.sonder.mobile.ui.components.SonderGroupedListContainer
 import dev.sonder.mobile.ui.theme.SonderFiguresStyle
 
@@ -69,6 +81,16 @@ fun SettingsScreen(
     onDisconnect: () -> Unit,
     onForgetServer: () -> Unit,
     modifier: Modifier = Modifier,
+    localRoots: List<LocalRootEntity> = emptyList(),
+    localAlbumCount: Int = 0,
+    localTrackCount: Int = 0,
+    scanProgress: ScanProgressState = ScanProgressState.Idle,
+    sourceMode: LibrarySourceMode = LibrarySourceMode.Auto,
+    onSourceModeChange: (LibrarySourceMode) -> Unit = {},
+    onAddLocalFolder: () -> Unit = {},
+    onScanMediaStore: () -> Unit = {},
+    onRescanLocal: () -> Unit = {},
+    onRemoveLocalRoot: (Long) -> Unit = {},
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     var showForgetDialog by remember { mutableStateOf(false) }
@@ -135,6 +157,22 @@ fun SettingsScreen(
                 contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
+                item {
+                    LocalLibrarySettingsSection(
+                        localRoots = localRoots,
+                        localAlbumCount = localAlbumCount,
+                        localTrackCount = localTrackCount,
+                        scanProgress = scanProgress,
+                        sourceMode = sourceMode,
+                        isDesktopPaired = pairedConfig != null,
+                        onSourceModeChange = onSourceModeChange,
+                        onAddLocalFolder = onAddLocalFolder,
+                        onScanMediaStore = onScanMediaStore,
+                        onRescanLocal = onRescanLocal,
+                        onRemoveLocalRoot = onRemoveLocalRoot,
+                    )
+                }
+
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
@@ -370,33 +408,6 @@ fun SettingsScreen(
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                 leadingContent = {
                                     Icon(
-                                        imageVector = Icons.Default.LibraryMusic,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                },
-                                headlineContent = {
-                                    Text(
-                                        text = stringResource(R.string.settings_local_library_title),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                    )
-                                },
-                                supportingContent = {
-                                    Text(
-                                        text = stringResource(R.string.settings_local_library_body),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                },
-                            )
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                            )
-                            ListItem(
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                leadingContent = {
-                                    Icon(
                                         imageVector = Icons.Default.Info,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -416,6 +427,238 @@ fun SettingsScreen(
                                     )
                                 },
                             )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LocalLibrarySettingsSection(
+    localRoots: List<LocalRootEntity>,
+    localAlbumCount: Int,
+    localTrackCount: Int,
+    scanProgress: ScanProgressState,
+    sourceMode: LibrarySourceMode,
+    isDesktopPaired: Boolean,
+    onSourceModeChange: (LibrarySourceMode) -> Unit,
+    onAddLocalFolder: () -> Unit,
+    onScanMediaStore: () -> Unit,
+    onRescanLocal: () -> Unit,
+    onRemoveLocalRoot: (Long) -> Unit,
+) {
+    val isScanning = scanProgress is ScanProgressState.Scanning
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = stringResource(R.string.settings_section_local),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        SonderGroupedListContainer {
+            ListItem(
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                leadingContent = {
+                    Icon(
+                        imageVector = Icons.Default.LibraryMusic,
+                        contentDescription = null,
+                        tint = if (localTrackCount > 0) {
+                            MaterialTheme.colorScheme.secondary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                },
+                headlineContent = {
+                    Text(
+                        text = if (localRoots.isEmpty()) {
+                            stringResource(R.string.settings_local_empty_title)
+                        } else {
+                            stringResource(R.string.settings_local_library_title)
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                },
+                supportingContent = {
+                    val subtitle = when (scanProgress) {
+                        is ScanProgressState.Scanning -> if (scanProgress.total > 0) {
+                            stringResource(
+                                R.string.settings_scan_progress,
+                                scanProgress.rootName,
+                                scanProgress.done,
+                                scanProgress.total,
+                            )
+                        } else {
+                            stringResource(R.string.settings_scan_walking, scanProgress.rootName)
+                        }
+                        is ScanProgressState.Completed -> stringResource(
+                            R.string.settings_scan_done,
+                            scanProgress.added,
+                            scanProgress.updated,
+                            scanProgress.removed,
+                        )
+                        is ScanProgressState.Failed -> scanProgress.message
+                        ScanProgressState.Idle -> if (localRoots.isEmpty()) {
+                            stringResource(R.string.settings_local_empty_body)
+                        } else {
+                            stringResource(R.string.settings_local_stats, localAlbumCount, localTrackCount)
+                        }
+                    }
+                    Text(
+                        text = subtitle,
+                        style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
+                        color = if (scanProgress is ScanProgressState.Failed) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                },
+            )
+
+            if (scanProgress is ScanProgressState.Scanning) {
+                if (scanProgress.total > 0) {
+                    LinearProgressIndicator(
+                        progress = { (scanProgress.done.toFloat() / scanProgress.total.toFloat()).coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            if (localRoots.isNotEmpty()) {
+                localRoots.forEach { root ->
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        leadingContent = {
+                            Icon(
+                                imageVector = Icons.Default.Folder,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                        headlineContent = {
+                            Text(
+                                text = root.displayName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        trailingContent = {
+                            IconButton(
+                                onClick = { onRemoveLocalRoot(root.id) },
+                                enabled = !isScanning,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteOutline,
+                                    contentDescription = stringResource(R.string.settings_action_remove_folder),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        },
+                    )
+                }
+            }
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = onAddLocalFolder,
+                    enabled = !isScanning,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CreateNewFolder,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text(stringResource(R.string.settings_action_add_folder))
+                }
+
+                OutlinedButton(
+                    onClick = onScanMediaStore,
+                    enabled = !isScanning,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    Text(stringResource(R.string.settings_action_scan_mediastore))
+                }
+
+                if (localRoots.isNotEmpty()) {
+                    FilledTonalButton(
+                        onClick = onRescanLocal,
+                        enabled = !isScanning,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = MaterialTheme.shapes.small,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.size(8.dp))
+                        Text(stringResource(R.string.settings_action_rescan))
+                    }
+                }
+            }
+
+            if (isDesktopPaired || localRoots.isNotEmpty()) {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_source_mode_title),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val entries = LibrarySourceMode.entries
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        entries.forEachIndexed { index, mode ->
+                            val label = when (mode) {
+                                LibrarySourceMode.Auto -> stringResource(R.string.source_mode_auto)
+                                LibrarySourceMode.Local -> stringResource(R.string.source_mode_local)
+                                LibrarySourceMode.Desktop -> stringResource(R.string.source_mode_desktop)
+                            }
+                            SegmentedButton(
+                                selected = sourceMode == mode,
+                                onClick = { onSourceModeChange(mode) },
+                                shape = SegmentedButtonDefaults.itemShape(index = index, count = entries.size),
+                            ) {
+                                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }

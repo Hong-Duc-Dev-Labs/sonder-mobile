@@ -114,6 +114,7 @@ fun LibraryHubScreen(
     onPlayTracks: (List<TrackDto>, Int) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    onAddLocalFolder: (() -> Unit)? = null,
 ) {
     var activeTab by rememberSaveable { mutableStateOf(LibraryTab.Albums) }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -172,6 +173,7 @@ fun LibraryHubScreen(
                     standaloneTitle = stringResource(R.string.standalone_library_title),
                     standaloneDescription = stringResource(R.string.standalone_library_body),
                     onOpenSettings = onOpenSettings,
+                    onAddLocalFolder = onAddLocalFolder,
                 )
                 else -> when (activeTab) {
                     LibraryTab.Albums -> PaginatedAlbumsGrid(connectionState, repository, onOpenAlbum, onOpenSettings)
@@ -1253,6 +1255,7 @@ fun SearchScreen(
     onPlayTracks: (List<TrackDto>, Int) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    onAddLocalFolder: (() -> Unit)? = null,
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     var query by rememberSaveable { mutableStateOf("") }
@@ -1323,6 +1326,7 @@ fun SearchScreen(
                     standaloneTitle = stringResource(R.string.standalone_search_title),
                     standaloneDescription = stringResource(R.string.standalone_search_body),
                     onOpenSettings = onOpenSettings,
+                    onAddLocalFolder = onAddLocalFolder,
                 )
             }
         } else {

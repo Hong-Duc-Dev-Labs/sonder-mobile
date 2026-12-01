@@ -78,7 +78,11 @@ interface PlaybackBackend {
 /**
  * Pure computation of the truthful Signal Path for UI display and unit testing.
  */
-fun computeSignalPath(track: TrackDto?, usbOutput: UsbOutputStatus): SignalPathState {
+fun computeSignalPath(
+    track: TrackDto?,
+    usbOutput: UsbOutputStatus,
+    isLocalSource: Boolean = false,
+): SignalPathState {
     if (track == null) return SignalPathState()
     if (track.isDsd) {
         return SignalPathState(
@@ -98,8 +102,10 @@ fun computeSignalPath(track: TrackDto?, usbOutput: UsbOutputStatus): SignalPathS
     val codecUpper = track.format.uppercase()
     val rateStr = formatRate(track.sampleRate)
     val depthStr = track.bitDepth?.let { "$it-bit" } ?: "PCM"
-    val decodedOnServer = track.format.equals("alac", ignoreCase = true) ||
-        track.format.equals("aiff", ignoreCase = true)
+    val decodedOnServer = !isLocalSource && (
+        track.format.equals("alac", ignoreCase = true) ||
+            track.format.equals("aiff", ignoreCase = true)
+        )
 
     val stages = buildList {
         add(
@@ -121,7 +127,7 @@ fun computeSignalPath(track: TrackDto?, usbOutput: UsbOutputStatus): SignalPathS
         add(
             SignalPathStage(
                 title = "Transport",
-                detail = "Pinned-TLS LAN HTTPS",
+                detail = if (isLocalSource) "Local Storage" else "Pinned-TLS LAN HTTPS",
                 isLossless = true,
             ),
         )
@@ -142,10 +148,10 @@ fun computeSignalPath(track: TrackDto?, usbOutput: UsbOutputStatus): SignalPathS
     }
 
     val bitPerfect = usbOutput.isUsbDac && usbOutput.bitPerfectActive
-    val summary = if (bitPerfect) {
-        "Bit-Perfect · $rateStr / $depthStr"
-    } else {
-        "Lossless Stream · $rateStr / $depthStr"
+    val summary = when {
+        bitPerfect -> "Bit-Perfect · $rateStr / $depthStr"
+        isLocalSource -> "Lossless Local · $rateStr / $depthStr"
+        else -> "Lossless Stream · $rateStr / $depthStr"
     }
 
     return SignalPathState(

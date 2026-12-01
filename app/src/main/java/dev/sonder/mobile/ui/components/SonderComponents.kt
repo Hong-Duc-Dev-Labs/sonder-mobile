@@ -27,6 +27,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -160,6 +161,8 @@ fun SonderEmptyState(
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
 ) {
     Box(
         modifier = modifier
@@ -199,13 +202,37 @@ fun SonderEmptyState(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
-            if (actionLabel != null && onAction != null) {
+            if ((actionLabel != null && onAction != null) || (secondaryActionLabel != null && onSecondaryAction != null)) {
                 Spacer(Modifier.height(4.dp))
-                FilledTonalButton(
-                    onClick = onAction,
-                    modifier = Modifier.heightIn(min = 48.dp),
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(actionLabel)
+                    if (secondaryActionLabel != null && onSecondaryAction != null) {
+                        FilledTonalButton(
+                            onClick = onSecondaryAction,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(secondaryActionLabel)
+                        }
+                    }
+                    if (actionLabel != null && onAction != null) {
+                        if (secondaryActionLabel != null && onSecondaryAction != null) {
+                            OutlinedButton(
+                                onClick = onAction,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(actionLabel)
+                            }
+                        } else {
+                            FilledTonalButton(
+                                onClick = onAction,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(actionLabel)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -214,7 +241,7 @@ fun SonderEmptyState(
 
 /**
  * Shared M3 empty state for standalone (unpaired) and disconnected/offline Sonder Desktop states,
- * guiding the user to Settings › Sonder Desktop Connection without crashing or spamming errors.
+ * guiding the user to add a local music folder or configure Settings › Sonder Desktop Connection.
  */
 @Composable
 fun DesktopUnavailableEmptyState(
@@ -223,6 +250,7 @@ fun DesktopUnavailableEmptyState(
     standaloneDescription: String,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    onAddLocalFolder: (() -> Unit)? = null,
 ) {
     val serverName = connectionState.config?.serverName.orEmpty()
     val icon: ImageVector
@@ -253,6 +281,12 @@ fun DesktopUnavailableEmptyState(
         description = description,
         actionLabel = stringResource(R.string.action_desktop_connection),
         onAction = onOpenSettings,
+        secondaryActionLabel = if (onAddLocalFolder != null) {
+            stringResource(R.string.action_add_local_folder)
+        } else {
+            null
+        },
+        onSecondaryAction = onAddLocalFolder,
         modifier = modifier,
     )
 }

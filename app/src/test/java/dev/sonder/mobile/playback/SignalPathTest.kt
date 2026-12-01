@@ -59,4 +59,19 @@ class SignalPathTest {
         assertFalse(path.isLossless)
         assertEquals("DSD not supported in v1", path.summary)
     }
+
+    @Test
+    fun localSourceReportsLocalStorageTransportWithoutServerDecode() {
+        val path = computeSignalPath(
+            track = sampleTrack("flac"),
+            usbOutput = UsbOutputStatus(),
+            isLocalSource = true,
+        )
+        assertFalse(path.isBitPerfect)
+        assertTrue(path.isLossless)
+        assertEquals("Lossless Local · 96 kHz / 24-bit", path.summary)
+        val transport = path.stages.firstOrNull { it.title == "Transport" }
+        assertEquals("Local Storage", transport?.detail)
+        assertFalse(path.stages.any { it.title == "Server Decode" })
+    }
 }

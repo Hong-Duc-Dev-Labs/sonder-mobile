@@ -88,6 +88,8 @@ fun HomeScreen(
     onPlayTracks: (List<TrackDto>, Int) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    isLocalLibrary: Boolean = false,
+    onAddLocalFolder: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -131,16 +133,19 @@ fun HomeScreen(
         TopAppBar(
             title = {
                 val statusIcon = when {
+                    isLocalLibrary -> Icons.Default.LibraryMusic
                     connectionState.isConnected -> Icons.Default.CheckCircle
                     connectionState.isPaired -> Icons.Default.CloudOff
                     else -> Icons.Default.Computer
                 }
                 val statusTint = when {
+                    isLocalLibrary -> MaterialTheme.colorScheme.secondary
                     connectionState.isConnected -> MaterialTheme.colorScheme.secondary
                     connectionState.isPaired -> MaterialTheme.colorScheme.tertiary
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 }
                 val statusText = when {
+                    isLocalLibrary -> stringResource(R.string.status_local_library)
                     connectionState.isConnected -> connectionState.config?.serverName.orEmpty()
                     connectionState.isPaired -> connectionState.config?.serverName.orEmpty()
                     else -> stringResource(R.string.status_standalone)
@@ -213,13 +218,14 @@ fun HomeScreen(
 
                     if (!connectionState.configLoaded || (loading && home == null)) {
                         item { SonderLoadingState() }
-                    } else if (repository == null || ((connectionState.isDisconnected || connectionFailure) && home == null)) {
+                    } else if (repository == null || (!isLocalLibrary && (connectionState.isDisconnected || connectionFailure) && home == null)) {
                         item {
                             DesktopUnavailableEmptyState(
                                 connectionState = connectionState,
                                 standaloneTitle = stringResource(R.string.standalone_home_title),
                                 standaloneDescription = stringResource(R.string.standalone_home_body),
                                 onOpenSettings = onOpenSettings,
+                                onAddLocalFolder = onAddLocalFolder,
                             )
                         }
                     } else if (error != null && home == null) {

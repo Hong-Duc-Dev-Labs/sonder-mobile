@@ -1,14 +1,20 @@
 package dev.sonder.mobile
 
+import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -87,6 +93,15 @@ import dev.sonder.mobile.data.RemoteLibraryRepository
 import dev.sonder.mobile.data.RootTab
 import dev.sonder.mobile.data.SonderApiClient
 import dev.sonder.mobile.data.TrackDto
+import dev.sonder.mobile.data.local.ActiveLibrarySource
+import dev.sonder.mobile.data.local.LibrarySourceMode
+import dev.sonder.mobile.data.local.LibrarySourcePreferences
+import dev.sonder.mobile.data.local.LocalLibraryDatabase
+import dev.sonder.mobile.data.local.LocalLibraryRepository
+import dev.sonder.mobile.data.local.LocalLibraryScanner
+import dev.sonder.mobile.data.local.ScanProgressState
+import dev.sonder.mobile.data.local.resolveActiveLibrarySource
+import java.io.File
 import dev.sonder.mobile.playback.Media3PlaybackBackend
 import dev.sonder.mobile.playback.PlaybackClientHolder
 import dev.sonder.mobile.ui.components.AmbientBackdrop
@@ -197,8 +212,37 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
     val apiClient = remember(activeConfig?.baseUrl, pinnedClient) {
         activeConfig?.let { SonderApiClient(it.baseUrl, pinnedClient) }
     }
-    val repository = remember(apiClient) {
+    val remoteRepository = remember(apiClient) {
         apiClient?.let { RemoteLibraryRepository(it) }
+    }
+
+    val artCacheDir = remember(context) { File(context.cacheDir, "art") }
+    val localDb = remember(context) { LocalLibraryDatabase.getInstance(context) }
+    val localScanner = remember(context, localDb, artCacheDir) {
+        LocalLibraryScanner(context, localDb, artCacheDir)
+    }
+    val localRepository = remember(localDb, artCacheDir) {
+        LocalLibraryRepository(localDb, artCacheDir)
+    }
+    val sourcePrefs = remember(context) { LibrarySourcePreferences(context) }
+
+    val localRoots by localDb.rootDao().observeRoots().collectAsState(initial = emptyList())
+    val localTrackCount by localDb.trackDao().observeTrackCount().collectAsState(initial = 0)
+    val localAlbumCount by localDb.albumDao().observeAlbumCount().collectAsState(initial = 0)
+    val scanProgress by localScanner.progress.collectAsState()
+    val sourceMode by sourcePrefs.sourceModeFlow.collectAsState(initial = LibrarySourceMode.Auto)
+
+    val activeSource = resolveActiveLibrarySource(
+        mode = sourceMode,
+        desktopConnected = connectionState.isConnected,
+        desktopPaired = connectionState.shouldExposeRemoteLibrary,
+        hasLocalTracks = localTrackCount > 0,
+    )
+    val isLocalLibrary = activeSource == ActiveLibrarySource.Local
+    val repository = when (activeSource) {
+        ActiveLibrarySource.Desktop -> remoteRepository
+        ActiveLibrarySource.Local -> localRepository
+        ActiveLibrarySource.None -> null
     }
 
     val playback = remember(context) { Media3PlaybackBackend(context) }
@@ -210,6 +254,49 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
 
     SonderTheme(artColors = playbackState.currentTrack?.artColors ?: emptyList()) {
         val snackbarHostState = remember { SnackbarHostState() }
+        val openFolderLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocumentTree(),
+        ) { uri: Uri? ->
+            if (uri != null) {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                }
+                scope.launch {
+                    localScanner.addSafRoot(uri)
+                    localScanner.scanAllRoots()
+                }
+            }
+        }
+        val mediaPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        val mediaPermissionLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission(),
+        ) { granted ->
+            if (granted) {
+                scope.launch { localScanner.scanMediaStore() }
+            } else {
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        message = context.getString(R.string.local_scan_permission_denied),
+                        duration = SnackbarDuration.Short,
+                    )
+                }
+            }
+        }
+        val requestAddLocalFolder: () -> Unit = { openFolderLauncher.launch(null) }
+        val requestScanMediaStore: () -> Unit = {
+            if (ContextCompat.checkSelfPermission(context, mediaPermission) == PackageManager.PERMISSION_GRANTED) {
+                scope.launch { localScanner.scanMediaStore() }
+            } else {
+                mediaPermissionLauncher.launch(mediaPermission)
+            }
+        }
         LaunchedEffect(playbackState.errorMessage) {
             val msg = playbackState.errorMessage
             if (!msg.isNullOrBlank()) {
@@ -480,7 +567,8 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                             .fillMaxHeight(),
                     ) {
                         val serverName = connectionState.config?.serverName.orEmpty()
-                        if (connectionState.shouldShowReconnectBanner &&
+                        if (activeSource == ActiveLibrarySource.Desktop &&
+                            connectionState.shouldShowReconnectBanner &&
                             destination != NavDestination.Settings &&
                             destination != NavDestination.Pair
                         ) {
@@ -502,6 +590,11 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                             val playTracks = { tracks: List<TrackDto>, idx: Int ->
                                 val repo = repository
                                 if (repo != null) {
+                                    if (repo is LocalLibraryRepository) {
+                                        tracks.getOrNull(idx)?.let { played ->
+                                            scope.launch { repo.markTrackPlayed(played.id) }
+                                        }
+                                    }
                                     playback.playQueue(
                                         tracks = tracks,
                                         startIndex = idx,
@@ -519,6 +612,8 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                                     onOpenPlaylist = { destination = NavDestination.Playlist(it) },
                                     onPlayTracks = playTracks,
                                     onOpenSettings = selectSettings,
+                                    isLocalLibrary = isLocalLibrary,
+                                    onAddLocalFolder = requestAddLocalFolder,
                                 )
                                 NavDestination.Library -> LibraryHubScreen(
                                     connectionState = connectionState,
@@ -528,12 +623,14 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                                     onOpenPlaylist = { destination = NavDestination.Playlist(it) },
                                     onPlayTracks = playTracks,
                                     onOpenSettings = selectSettings,
+                                    onAddLocalFolder = requestAddLocalFolder,
                                 )
                                 NavDestination.Search -> SearchScreen(
                                     connectionState = connectionState,
                                     repository = repository,
                                     onPlayTracks = playTracks,
                                     onOpenSettings = selectSettings,
+                                    onAddLocalFolder = requestAddLocalFolder,
                                 )
                                 NavDestination.Settings -> SettingsScreen(
                                     connectionState = connectionState,
@@ -562,6 +659,22 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                                                 )
                                             }
                                         }
+                                    },
+                                    localRoots = localRoots,
+                                    localAlbumCount = localAlbumCount,
+                                    localTrackCount = localTrackCount,
+                                    scanProgress = scanProgress,
+                                    sourceMode = sourceMode,
+                                    onSourceModeChange = { mode ->
+                                        scope.launch { sourcePrefs.setSourceMode(mode) }
+                                    },
+                                    onAddLocalFolder = requestAddLocalFolder,
+                                    onScanMediaStore = requestScanMediaStore,
+                                    onRescanLocal = {
+                                        scope.launch { localScanner.scanAllRoots() }
+                                    },
+                                    onRemoveLocalRoot = { rootId ->
+                                        scope.launch { localScanner.removeRoot(rootId) }
                                     },
                                 )
                                 NavDestination.Pair -> PairScreen(
