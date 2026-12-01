@@ -1,21 +1,20 @@
 package dev.sonder.mobile.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -23,13 +22,36 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DockedSearchBar
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SearchBarDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -39,8 +61,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.sonder.mobile.data.AlbumDetailDto
 import dev.sonder.mobile.data.AlbumDto
@@ -64,6 +87,7 @@ enum class LibraryTab(val label: String) {
     Favorites("Favorites"),
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryHubScreen(
     repository: LibraryRepository,
@@ -85,26 +109,33 @@ fun LibraryHubScreen(
             style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 12.dp),
         )
-        Row(
+        SingleChoiceSegmentedButtonRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            LibraryTab.entries.forEach { tab ->
-                val selected = tab == activeTab
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (selected) SonderTokens.SoftActive else SonderTokens.Soft)
-                        .border(1.dp, SonderTokens.Hairline, RoundedCornerShape(9.dp))
-                        .clickable { activeTab = tab }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+            val count = LibraryTab.entries.size
+            LibraryTab.entries.forEachIndexed { index, tab ->
+                SegmentedButton(
+                    selected = tab == activeTab,
+                    onClick = { activeTab = tab },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = count),
+                    icon = {},
+                    colors = SegmentedButtonDefaults.colors(
+                        activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        activeContentColor = SonderTokens.Ink,
+                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        inactiveContentColor = SonderTokens.Ink2,
+                        activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                        inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    ),
                 ) {
                     Text(
                         text = tab.label,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (selected) SonderTokens.Ink else SonderTokens.Ink2,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -122,6 +153,7 @@ fun LibraryHubScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PaginatedAlbumsGrid(
     repository: LibraryRepository,
@@ -131,6 +163,7 @@ private fun PaginatedAlbumsGrid(
     var albums by remember { mutableStateOf<List<AlbumDto>>(emptyList()) }
     var total by remember { mutableIntStateOf(Int.MAX_VALUE) }
     var loading by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
 
     fun loadNextPage() {
         if (loading || albums.size >= total) return
@@ -145,48 +178,76 @@ private fun PaginatedAlbumsGrid(
         }
     }
 
+    fun refresh() {
+        scope.launch {
+            refreshing = true
+            runCatching { repository.albums(limit = 50, offset = 0) }
+                .onSuccess { page ->
+                    albums = page.items
+                    total = page.total
+                }
+            refreshing = false
+        }
+    }
+
     LaunchedEffect(repository) {
         albums = emptyList()
         total = Int.MAX_VALUE
         loadNextPage()
     }
 
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = ::refresh,
         modifier = Modifier.fillMaxSize(),
     ) {
-        itemsIndexed(albums, key = { _, a -> a.id }) { idx, album ->
-            if (idx >= albums.size - 6 && albums.size < total) {
-                LaunchedEffect(albums.size) { loadNextPage() }
-            }
-            Column(modifier = Modifier.clickable { onOpenAlbum(album.id) }) {
-                CoverArtBox(
-                    artUrl = repository.artUrl(album.artHash),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(1f),
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = album.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = album.artist ?: "Unknown Artist",
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            itemsIndexed(albums, key = { _, a -> a.id }) { idx, album ->
+                if (idx >= albums.size - 6 && albums.size < total) {
+                    LaunchedEffect(albums.size) { loadNextPage() }
+                }
+                ElevatedCard(
+                    onClick = { onOpenAlbum(album.id) },
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.elevatedCardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ),
+                    elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+                ) {
+                    Column(modifier = Modifier.padding(8.dp)) {
+                        CoverArtBox(
+                            artUrl = repository.artUrl(album.artHash),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = album.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = album.artist ?: "Unknown Artist",
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PaginatedSongsList(
     repository: LibraryRepository,
@@ -196,6 +257,7 @@ private fun PaginatedSongsList(
     var tracks by remember { mutableStateOf<List<TrackDto>>(emptyList()) }
     var total by remember { mutableIntStateOf(Int.MAX_VALUE) }
     var loading by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
 
     fun loadNextPage() {
         if (loading || tracks.size >= total) return
@@ -210,64 +272,105 @@ private fun PaginatedSongsList(
         }
     }
 
+    fun refresh() {
+        scope.launch {
+            refreshing = true
+            runCatching { repository.tracks(limit = 100, offset = 0) }
+                .onSuccess { page ->
+                    tracks = page.items
+                    total = page.total
+                }
+            refreshing = false
+        }
+    }
+
     LaunchedEffect(repository) {
         tracks = emptyList()
         total = Int.MAX_VALUE
         loadNextPage()
     }
 
-    LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = ::refresh,
         modifier = Modifier.fillMaxSize(),
     ) {
-        itemsIndexed(tracks, key = { _, t -> t.id }) { idx, track ->
-            if (idx >= tracks.size - 12 && tracks.size < total) {
-                LaunchedEffect(tracks.size) { loadNextPage() }
+        LazyColumn(
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            itemsIndexed(tracks, key = { _, t -> t.id }) { idx, track ->
+                if (idx >= tracks.size - 12 && tracks.size < total) {
+                    LaunchedEffect(tracks.size) { loadNextPage() }
+                }
+                TrackListRow(
+                    track = track,
+                    artUrl = repository.artUrl(track.artHash),
+                    onClick = { onPlayTracks(tracks, idx) },
+                )
             }
-            TrackListRow(
-                track = track,
-                artUrl = repository.artUrl(track.artHash),
-                onClick = { onPlayTracks(tracks, idx) },
-            )
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ArtistsList(
     repository: LibraryRepository,
     onOpenArtist: (Long) -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
     var artists by remember { mutableStateOf<List<ArtistDto>>(emptyList()) }
+    var refreshing by remember { mutableStateOf(false) }
+
     LaunchedEffect(repository) {
         artists = runCatching { repository.artists() }.getOrDefault(emptyList())
     }
-    LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = {
+            scope.launch {
+                refreshing = true
+                artists = runCatching { repository.artists() }.getOrDefault(artists)
+                refreshing = false
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
     ) {
-        items(artists, key = { it.id }) { artist ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(SonderTokens.Soft)
-                    .border(1.dp, SonderTokens.Hairline, RoundedCornerShape(12.dp))
-                    .clickable { onOpenArtist(artist.id) }
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                CoverArtBox(
-                    artUrl = repository.artUrl(artist.artHash),
-                    modifier = Modifier.size(44.dp),
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(artist.name, style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = "${artist.albumCount} albums · ${artist.trackCount} tracks",
-                        style = SonderFiguresStyle.copy(color = SonderTokens.Ink2),
+        LazyColumn(
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            items(artists, key = { it.id }) { artist ->
+                Card(
+                    onClick = { onOpenArtist(artist.id) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        leadingContent = {
+                            CoverArtBox(
+                                artUrl = repository.artUrl(artist.artHash),
+                                modifier = Modifier.size(44.dp),
+                            )
+                        },
+                        headlineContent = {
+                            Text(artist.name, style = MaterialTheme.typography.bodyMedium)
+                        },
+                        supportingContent = {
+                            Text(
+                                text = "${artist.albumCount} albums · ${artist.trackCount} tracks",
+                                style = SonderFiguresStyle.copy(color = SonderTokens.Ink2),
+                            )
+                        },
                     )
                 }
             }
@@ -275,59 +378,140 @@ private fun ArtistsList(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PlaylistsList(
     repository: LibraryRepository,
     onOpenPlaylist: (Long) -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
     var playlists by remember { mutableStateOf<List<PlaylistDto>>(emptyList()) }
+    var refreshing by remember { mutableStateOf(false) }
+
     LaunchedEffect(repository) {
         playlists = runCatching { repository.playlists() }.getOrDefault(emptyList())
     }
-    LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = {
+            scope.launch {
+                refreshing = true
+                playlists = runCatching { repository.playlists() }.getOrDefault(playlists)
+                refreshing = false
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
     ) {
-        items(playlists, key = { it.id }) { pl ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(SonderTokens.Soft)
-                    .border(1.dp, SonderTokens.Hairline, RoundedCornerShape(12.dp))
-                    .clickable { onOpenPlaylist(pl.id) }
-                    .padding(14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(pl.name, style = MaterialTheme.typography.bodyMedium)
-                Text("${pl.itemCount} tracks", style = SonderFiguresStyle.copy(color = SonderTokens.Ink2))
+        LazyColumn(
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            items(playlists, key = { it.id }) { pl ->
+                Card(
+                    onClick = { onOpenPlaylist(pl.id) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        headlineContent = {
+                            Text(pl.name, style = MaterialTheme.typography.bodyMedium)
+                        },
+                        trailingContent = {
+                            Text(
+                                text = "${pl.itemCount} tracks",
+                                style = SonderFiguresStyle.copy(color = SonderTokens.Ink2),
+                            )
+                        },
+                    )
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FavoritesList(
     repository: LibraryRepository,
     onPlayTracks: (List<TrackDto>, Int) -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
     var tracks by remember { mutableStateOf<List<TrackDto>>(emptyList()) }
+    var refreshing by remember { mutableStateOf(false) }
+
     LaunchedEffect(repository) {
         tracks = runCatching { repository.favorites() }.getOrDefault(emptyList())
     }
-    LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = {
+            scope.launch {
+                refreshing = true
+                tracks = runCatching { repository.favorites() }.getOrDefault(tracks)
+                refreshing = false
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
     ) {
-        itemsIndexed(tracks, key = { _, t -> t.id }) { idx, track ->
-            TrackListRow(
-                track = track,
-                artUrl = repository.artUrl(track.artHash),
-                onClick = { onPlayTracks(tracks, idx) },
-            )
+        LazyColumn(
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            itemsIndexed(tracks, key = { _, t -> t.id }) { idx, track ->
+                TrackListRow(
+                    track = track,
+                    artUrl = repository.artUrl(track.artHash),
+                    onClick = { onPlayTracks(tracks, idx) },
+                )
+            }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DetailTopBar(
+    title: String,
+    onBack: () -> Unit,
+) {
+    TopAppBar(
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        navigationIcon = {
+            FilledTonalIconButton(
+                onClick = onBack,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = SonderTokens.Ink,
+                ),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                )
+            }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = SonderTokens.Canvas,
+            titleContentColor = SonderTokens.Ink,
+        ),
+        windowInsets = WindowInsets(0),
+    )
 }
 
 @Composable
@@ -343,44 +527,46 @@ fun AlbumDetailScreen(
         detail = runCatching { repository.album(albumId) }.getOrNull()
     }
 
-    LazyColumn(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(SonderTokens.Canvas),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item {
-            TextButton(onClick = onBack) { Text("← Back", color = SonderTokens.Ink2) }
-        }
-        val d = detail
-        if (d == null) {
-            item { CircularProgressIndicator(color = SonderTokens.Ink) }
-        } else {
-            item {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CoverArtBox(
-                        artUrl = repository.artUrl(d.album.artHash, full = true),
-                        modifier = Modifier.size(116.dp),
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(d.album.title, style = MaterialTheme.typography.titleLarge)
-                        Text(d.album.artist ?: "Unknown Artist", style = MaterialTheme.typography.bodySmall)
-                        d.album.year?.let {
-                            Text(it.toString(), style = SonderFiguresStyle.copy(color = SonderTokens.Ink3))
+        DetailTopBar(title = detail?.album?.title ?: "Album", onBack = onBack)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            val d = detail
+            if (d == null) {
+                item { CircularProgressIndicator(color = SonderTokens.Ink) }
+            } else {
+                item {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CoverArtBox(
+                            artUrl = repository.artUrl(d.album.artHash, full = true),
+                            modifier = Modifier.size(116.dp),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(d.album.title, style = MaterialTheme.typography.titleLarge)
+                            Text(d.album.artist ?: "Unknown Artist", style = MaterialTheme.typography.bodySmall)
+                            d.album.year?.let {
+                                Text(it.toString(), style = SonderFiguresStyle.copy(color = SonderTokens.Ink3))
+                            }
                         }
                     }
                 }
-            }
-            itemsIndexed(d.tracks, key = { _, t -> t.id }) { idx, track ->
-                TrackListRow(
-                    track = track,
-                    artUrl = null,
-                    onClick = { onPlayTracks(d.tracks, idx) },
-                )
+                itemsIndexed(d.tracks, key = { _, t -> t.id }) { idx, track ->
+                    TrackListRow(
+                        track = track,
+                        artUrl = null,
+                        onClick = { onPlayTracks(d.tracks, idx) },
+                    )
+                }
             }
         }
     }
@@ -400,52 +586,63 @@ fun ArtistDetailScreen(
         detail = runCatching { repository.artist(artistId) }.getOrNull()
     }
 
-    LazyColumn(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(SonderTokens.Canvas),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item {
-            TextButton(onClick = onBack) { Text("← Back", color = SonderTokens.Ink2) }
-        }
-        val d = detail
-        if (d == null) {
-            item { CircularProgressIndicator(color = SonderTokens.Ink) }
-        } else {
-            item { Text(d.artist.name, style = MaterialTheme.typography.headlineMedium) }
-            if (d.albums.isNotEmpty()) {
-                item { Text("Albums", style = MaterialTheme.typography.titleMedium) }
-                items(d.albums, key = { it.id }) { album ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(SonderTokens.Soft)
-                            .clickable { onOpenAlbum(album.id) }
-                            .padding(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CoverArtBox(repository.artUrl(album.artHash), Modifier.size(44.dp))
-                        Column {
-                            Text(album.title, style = MaterialTheme.typography.bodyMedium)
-                            album.year?.let {
-                                Text(it.toString(), style = SonderFiguresStyle.copy(color = SonderTokens.Ink3))
-                            }
+        DetailTopBar(title = detail?.artist?.name ?: "Artist", onBack = onBack)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            val d = detail
+            if (d == null) {
+                item { CircularProgressIndicator(color = SonderTokens.Ink) }
+            } else {
+                item { Text(d.artist.name, style = MaterialTheme.typography.headlineMedium) }
+                if (d.albums.isNotEmpty()) {
+                    item { Text("Albums", style = MaterialTheme.typography.titleMedium) }
+                    items(d.albums, key = { it.id }) { album ->
+                        Card(
+                            onClick = { onOpenAlbum(album.id) },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.medium,
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            ListItem(
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                leadingContent = {
+                                    CoverArtBox(repository.artUrl(album.artHash), Modifier.size(44.dp))
+                                },
+                                headlineContent = {
+                                    Text(album.title, style = MaterialTheme.typography.bodyMedium)
+                                },
+                                supportingContent = album.year?.let { yr ->
+                                    {
+                                        Text(
+                                            yr.toString(),
+                                            style = SonderFiguresStyle.copy(color = SonderTokens.Ink3),
+                                        )
+                                    }
+                                },
+                            )
                         }
                     }
                 }
-            }
-            if (d.tracks.isNotEmpty()) {
-                item { Text("Tracks", style = MaterialTheme.typography.titleMedium) }
-                itemsIndexed(d.tracks, key = { _, t -> t.id }) { idx, track ->
-                    TrackListRow(
-                        track = track,
-                        artUrl = repository.artUrl(track.artHash),
-                        onClick = { onPlayTracks(d.tracks, idx) },
-                    )
+                if (d.tracks.isNotEmpty()) {
+                    item { Text("Tracks", style = MaterialTheme.typography.titleMedium) }
+                    itemsIndexed(d.tracks, key = { _, t -> t.id }) { idx, track ->
+                        TrackListRow(
+                            track = track,
+                            artUrl = repository.artUrl(track.artHash),
+                            onClick = { onPlayTracks(d.tracks, idx) },
+                        )
+                    }
                 }
             }
         }
@@ -464,31 +661,37 @@ fun PlaylistDetailScreen(
     LaunchedEffect(playlistId, repository) {
         detail = runCatching { repository.playlist(playlistId) }.getOrNull()
     }
-    LazyColumn(
+
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(SonderTokens.Canvas),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { TextButton(onClick = onBack) { Text("← Back", color = SonderTokens.Ink2) } }
-        val d = detail
-        if (d == null) {
-            item { CircularProgressIndicator(color = SonderTokens.Ink) }
-        } else {
-            val tracks = d.items.map { it.track }
-            item { Text(d.playlist.name, style = MaterialTheme.typography.headlineMedium) }
-            itemsIndexed(tracks, key = { i, t -> "${t.id}-$i" }) { idx, track ->
-                TrackListRow(
-                    track = track,
-                    artUrl = repository.artUrl(track.artHash),
-                    onClick = { onPlayTracks(tracks, idx) },
-                )
+        DetailTopBar(title = detail?.playlist?.name ?: "Playlist", onBack = onBack)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            val d = detail
+            if (d == null) {
+                item { CircularProgressIndicator(color = SonderTokens.Ink) }
+            } else {
+                val tracks = d.items.map { it.track }
+                item { Text(d.playlist.name, style = MaterialTheme.typography.headlineMedium) }
+                itemsIndexed(tracks, key = { i, t -> "${t.id}-$i" }) { idx, track ->
+                    TrackListRow(
+                        track = track,
+                        artUrl = repository.artUrl(track.artHash),
+                        onClick = { onPlayTracks(tracks, idx) },
+                    )
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(
     repository: LibraryRepository,
@@ -516,19 +719,50 @@ fun SearchScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Search", style = MaterialTheme.typography.headlineMedium)
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text("Tracks, albums, artists") },
-            singleLine = true,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = SonderTokens.Ink,
-                unfocusedTextColor = SonderTokens.Ink,
-                focusedBorderColor = SonderTokens.Ink2,
-                unfocusedBorderColor = SonderTokens.Hairline,
+        DockedSearchBar(
+            inputField = {
+                SearchBarDefaults.InputField(
+                    query = query,
+                    onQueryChange = { query = it },
+                    onSearch = {},
+                    expanded = false,
+                    onExpandedChange = {},
+                    placeholder = { Text("Tracks, albums, artists") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            tint = SonderTokens.Ink2,
+                        )
+                    },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Clear search",
+                                    tint = SonderTokens.Ink2,
+                                )
+                            }
+                        }
+                    },
+                    colors = SearchBarDefaults.inputFieldColors(
+                        focusedTextColor = SonderTokens.Ink,
+                        unfocusedTextColor = SonderTokens.Ink,
+                        cursorColor = SonderTokens.Ink,
+                        focusedPlaceholderColor = SonderTokens.Ink3,
+                        unfocusedPlaceholderColor = SonderTokens.Ink3,
+                    ),
+                )
+            },
+            expanded = false,
+            onExpandedChange = {},
+            colors = SearchBarDefaults.colors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                dividerColor = MaterialTheme.colorScheme.outlineVariant,
             ),
             modifier = Modifier.fillMaxWidth(),
-        )
+        ) {}
         LazyColumn(
             contentPadding = PaddingValues(bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -550,52 +784,74 @@ fun TrackListRow(
     artUrl: String?,
     onClick: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(SonderTokens.Soft)
-            .border(1.dp, SonderTokens.Hairline, RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        if (artUrl != null) {
-            CoverArtBox(artUrl = artUrl, modifier = Modifier.size(42.dp))
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = track.title,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = track.artist ?: track.album,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            if (track.isDsd) {
-                Text(
-                    text = "DSD (v2)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = SonderTokens.Warn,
-                )
+        ListItem(
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            leadingContent = if (artUrl != null) {
+                { CoverArtBox(artUrl = artUrl, modifier = Modifier.size(44.dp)) }
             } else {
+                null
+            },
+            headlineContent = {
                 Text(
-                    text = "${track.format.uppercase()} · ${formatRate(track.sampleRate)}",
-                    style = SonderFiguresStyle.copy(color = SonderTokens.Ink3),
+                    text = track.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-            }
-            Text(
-                text = formatDuration(track.durationMs),
-                style = SonderFiguresStyle.copy(color = SonderTokens.Ink2),
-            )
-        }
+            },
+            supportingContent = {
+                Text(
+                    text = track.artist ?: track.album,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            trailingContent = {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                        AssistChip(
+                            onClick = onClick,
+                            modifier = Modifier.height(22.dp),
+                            label = {
+                                if (track.isDsd) {
+                                    Text(
+                                        text = "DSD (v2)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = SonderTokens.Warn,
+                                    )
+                                } else {
+                                    Text(
+                                        text = "${track.format.uppercase()} · ${formatRate(track.sampleRate)}",
+                                        style = SonderFiguresStyle.copy(color = SonderTokens.Ink2),
+                                    )
+                                }
+                            },
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            ),
+                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                        )
+                    }
+                    Text(
+                        text = formatDuration(track.durationMs),
+                        style = SonderFiguresStyle.copy(color = SonderTokens.Ink2),
+                    )
+                }
+            },
+        )
     }
 }
 

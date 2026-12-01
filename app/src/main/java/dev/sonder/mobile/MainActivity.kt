@@ -13,8 +13,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,11 +24,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -36,7 +39,6 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -49,7 +51,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
@@ -177,13 +178,20 @@ private fun SonderMobileApp() {
                             if (playbackState.currentTrack != null) nowPlayingOpen = true
                         },
                     )
-                    NavigationBar(containerColor = SonderTokens.GlassTint) {
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        tonalElevation = 0.dp,
+                    ) {
                         val itemColors = NavigationBarItemDefaults.colors(
                             selectedIconColor = SonderTokens.Ink,
                             selectedTextColor = SonderTokens.Ink,
                             unselectedIconColor = SonderTokens.Ink3,
                             unselectedTextColor = SonderTokens.Ink3,
-                            indicatorColor = SonderTokens.SoftActive,
+                            indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
                         )
                         NavigationBarItem(
                             selected = destination == NavDestination.Home,
@@ -198,6 +206,7 @@ private fun SonderMobileApp() {
                                 )
                             },
                             label = { Text(stringResource(R.string.nav_home)) },
+                            alwaysShowLabel = true,
                             colors = itemColors,
                         )
                         NavigationBarItem(
@@ -216,6 +225,7 @@ private fun SonderMobileApp() {
                                 )
                             },
                             label = { Text(stringResource(R.string.nav_library)) },
+                            alwaysShowLabel = true,
                             colors = itemColors,
                         )
                         NavigationBarItem(
@@ -231,6 +241,7 @@ private fun SonderMobileApp() {
                                 )
                             },
                             label = { Text(stringResource(R.string.nav_search)) },
+                            alwaysShowLabel = true,
                             colors = itemColors,
                         )
                     }
@@ -342,25 +353,31 @@ private fun ReconnectBanner(
     serverName: String,
     onRetry: () -> Unit,
 ) {
-    Row(
+    ElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(SonderTokens.Soft)
-            .border(1.dp, SonderTokens.Warn.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ),
     ) {
-        Text(
-            text = stringResource(R.string.reconnect_banner, serverName),
-            style = MaterialTheme.typography.bodySmall,
-            color = SonderTokens.Warn,
-            modifier = Modifier.weight(1f),
-        )
-        TextButton(onClick = onRetry) {
-            Text(stringResource(R.string.action_retry), color = SonderTokens.Ink)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.reconnect_banner, serverName),
+                style = MaterialTheme.typography.bodySmall,
+                color = SonderTokens.Warn,
+                modifier = Modifier.weight(1f),
+            )
+            FilledTonalButton(onClick = onRetry) {
+                Text(stringResource(R.string.action_retry))
+            }
         }
     }
 }

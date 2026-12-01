@@ -1,8 +1,7 @@
 package dev.sonder.mobile.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,21 +16,28 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.sonder.mobile.R
 import dev.sonder.mobile.playback.PlaybackState
 import dev.sonder.mobile.ui.theme.SonderTokens
 
 /**
- * Floating glass pill docked above bottom navigation.
+ * Floating Material 3 glass pill docked above bottom navigation.
  */
 @Composable
 fun MiniPlayerBar(
@@ -49,85 +55,105 @@ fun MiniPlayerBar(
         0f
     }
 
-    Column(
+    ElevatedCard(
+        onClick = onOpenNowPlaying,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(SonderTokens.GlassTint)
-            .border(1.dp, SonderTokens.Hairline, RoundedCornerShape(20.dp))
-            .clickable(onClick = onOpenNowPlaying),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 4.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            CoverArtBox(
-                artUrl = artUrl,
-                modifier = Modifier.size(44.dp),
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                CoverArtBox(
+                    artUrl = artUrl,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape),
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(
-                                when {
-                                    playback.errorMessage != null -> SonderTokens.Warn
-                                    playback.signalPath.isBitPerfect -> SonderTokens.Ok
-                                    playback.signalPath.isLossless -> SonderTokens.Ok.copy(alpha = 0.7f)
-                                    else -> SonderTokens.Warn
-                                },
-                            ),
-                    )
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = playback.errorMessage ?: track.artist ?: playback.signalPath.summary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (playback.errorMessage != null) SonderTokens.Warn else SonderTokens.Ink2,
+                        text = track.title,
+                        style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        playback.errorMessage != null -> SonderTokens.Warn
+                                        playback.signalPath.isBitPerfect -> SonderTokens.Ok
+                                        playback.signalPath.isLossless -> SonderTokens.Ok.copy(alpha = 0.7f)
+                                        else -> SonderTokens.Warn
+                                    },
+                                ),
+                        )
+                        Text(
+                            text = playback.errorMessage ?: track.artist ?: playback.signalPath.summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (playback.errorMessage != null) SonderTokens.Warn else SonderTokens.Ink2,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                FilledTonalIconButton(
+                    onClick = onTogglePlay,
+                    modifier = Modifier.size(38.dp),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ),
+                ) {
+                    Icon(
+                        imageVector = if (playback.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = stringResource(
+                            if (playback.isPlaying) R.string.control_pause else R.string.control_play,
+                        ),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                FilledTonalIconButton(
+                    onClick = onNext,
+                    modifier = Modifier.size(38.dp),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipNext,
+                        contentDescription = stringResource(R.string.control_next),
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
-            IconButton(onClick = onTogglePlay) {
-                Icon(
-                    imageVector = if (playback.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (playback.isPlaying) "Pause" else "Play",
-                    tint = SonderTokens.Ink,
-                )
-            }
-            IconButton(onClick = onNext) {
-                Icon(
-                    imageVector = Icons.Default.SkipNext,
-                    contentDescription = "Next",
-                    tint = SonderTokens.Ink2,
-                )
-            }
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .background(SonderTokens.Hairline),
-        ) {
-            Box(
+            LinearProgressIndicator(
+                progress = { progress },
                 modifier = Modifier
-                    .fillMaxWidth(progress)
-                    .height(2.dp)
-                    .background(SonderTokens.Ink),
+                    .fillMaxWidth()
+                    .height(2.5.dp),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.outlineVariant,
+                strokeCap = StrokeCap.Butt,
+                drawStopIndicator = {},
             )
         }
     }

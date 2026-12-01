@@ -11,9 +11,8 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,7 +29,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -47,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -185,7 +190,7 @@ fun PairScreen(
                     containerColor = SonderTokens.Ink,
                     contentColor = SonderTokens.Canvas,
                 ),
-                shape = RoundedCornerShape(12.dp),
+                shape = MaterialTheme.shapes.medium,
             ) {
                 Text("Scan Pairing QR Code")
             }
@@ -201,119 +206,124 @@ fun PairScreen(
             )
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(SonderTokens.Soft)
-                .border(1.dp, SonderTokens.Hairline, RoundedCornerShape(14.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ElevatedCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.elevatedCardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
         ) {
-            Text(
-                text = "Manual Pairing",
-                style = MaterialTheme.typography.titleMedium,
-            )
-
-            val fieldColors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = SonderTokens.Ink,
-                unfocusedTextColor = SonderTokens.Ink,
-                focusedBorderColor = SonderTokens.Ink2,
-                unfocusedBorderColor = SonderTokens.Hairline,
-                focusedLabelColor = SonderTokens.Ink2,
-                unfocusedLabelColor = SonderTokens.Ink3,
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = host,
-                    onValueChange = { host = it },
-                    label = { Text("Host IP") },
-                    singleLine = true,
-                    colors = fieldColors,
-                    textStyle = SonderFiguresStyle.copy(color = SonderTokens.Ink),
-                    modifier = Modifier.weight(1.7f),
-                )
-                OutlinedTextField(
-                    value = port,
-                    onValueChange = { port = it },
-                    label = { Text("Port") },
-                    singleLine = true,
-                    colors = fieldColors,
-                    textStyle = SonderFiguresStyle.copy(color = SonderTokens.Ink),
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            OutlinedTextField(
-                value = code,
-                onValueChange = { code = it },
-                label = { Text("One-Time Pairing Code") },
-                singleLine = true,
-                colors = fieldColors,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            OutlinedTextField(
-                value = fingerprint,
-                onValueChange = { fingerprint = it },
-                label = { Text("TLS SHA-256 Fingerprint (64 hex)") },
-                singleLine = true,
-                colors = fieldColors,
-                textStyle = SonderFiguresStyle.copy(color = SonderTokens.Ink),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            OutlinedTextField(
-                value = deviceName,
-                onValueChange = { deviceName = it.take(64) },
-                label = { Text("Device Name") },
-                singleLine = true,
-                colors = fieldColors,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            if (errorMessage != null) {
-                Text(
-                    text = errorMessage.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SonderTokens.Error,
-                )
-            }
-
-            Button(
-                onClick = {
-                    val portNum = port.trim().toIntOrNull()
-                    if (host.isBlank() || portNum == null || portNum !in 1024..65535) {
-                        errorMessage = "Enter a valid host IP and port (1024–65535)."
-                        return@Button
-                    }
-                    if (code.isBlank() || fingerprint.trim().length != 64) {
-                        errorMessage = "Enter the pairing code and full 64-character SHA-256 fingerprint."
-                        return@Button
-                    }
-                    submitPairing(
-                        PairingPayload(
-                            host = host.trim(),
-                            port = portNum,
-                            code = code.trim(),
-                            fingerprint = fingerprint.trim().lowercase(),
-                            serverName = host.trim(),
-                        ),
-                    )
-                },
-                enabled = !pairing,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (pairing) {
-                    CircularProgressIndicator(
-                        color = SonderTokens.Canvas,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.height(18.dp),
+                Text(
+                    text = "Manual Pairing",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+
+                val fieldColors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = SonderTokens.Ink,
+                    unfocusedTextColor = SonderTokens.Ink,
+                    focusedBorderColor = SonderTokens.Ink2,
+                    unfocusedBorderColor = SonderTokens.Hairline,
+                    focusedLabelColor = SonderTokens.Ink2,
+                    unfocusedLabelColor = SonderTokens.Ink3,
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = host,
+                        onValueChange = { host = it },
+                        label = { Text("Host IP") },
+                        singleLine = true,
+                        colors = fieldColors,
+                        textStyle = SonderFiguresStyle.copy(color = SonderTokens.Ink),
+                        modifier = Modifier.weight(1.7f),
                     )
-                } else {
-                    Text("Pair & Connect")
+                    OutlinedTextField(
+                        value = port,
+                        onValueChange = { port = it },
+                        label = { Text("Port") },
+                        singleLine = true,
+                        colors = fieldColors,
+                        textStyle = SonderFiguresStyle.copy(color = SonderTokens.Ink),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it },
+                    label = { Text("One-Time Pairing Code") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedTextField(
+                    value = fingerprint,
+                    onValueChange = { fingerprint = it },
+                    label = { Text("TLS SHA-256 Fingerprint (64 hex)") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    textStyle = SonderFiguresStyle.copy(color = SonderTokens.Ink),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedTextField(
+                    value = deviceName,
+                    onValueChange = { deviceName = it.take(64) },
+                    label = { Text("Device Name") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                if (errorMessage != null) {
+                    Text(
+                        text = errorMessage.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SonderTokens.Error,
+                    )
+                }
+
+                Button(
+                    onClick = {
+                        val portNum = port.trim().toIntOrNull()
+                        if (host.isBlank() || portNum == null || portNum !in 1024..65535) {
+                            errorMessage = "Enter a valid host IP and port (1024–65535)."
+                            return@Button
+                        }
+                        if (code.isBlank() || fingerprint.trim().length != 64) {
+                            errorMessage = "Enter the pairing code and full 64-character SHA-256 fingerprint."
+                            return@Button
+                        }
+                        submitPairing(
+                            PairingPayload(
+                                host = host.trim(),
+                                port = portNum,
+                                code = code.trim(),
+                                fingerprint = fingerprint.trim().lowercase(),
+                                serverName = host.trim(),
+                            ),
+                        )
+                    },
+                    enabled = !pairing,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    if (pairing) {
+                        CircularProgressIndicator(
+                            color = SonderTokens.Canvas,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.height(18.dp),
+                        )
+                    } else {
+                        Text("Pair & Connect")
+                    }
                 }
             }
         }
@@ -325,38 +335,49 @@ private fun DiscoveredServersCard(
     servers: List<DiscoveredServer>,
     onSelect: (DiscoveredServer) -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(SonderTokens.Soft)
-            .border(1.dp, SonderTokens.Hairline, RoundedCornerShape(14.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
     ) {
-        Text(
-            text = "Discovered on LAN (mDNS)",
-            style = MaterialTheme.typography.titleMedium,
-        )
-        servers.forEach { srv ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(SonderTokens.SoftHover)
-                    .clickable { onSelect(srv) }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column {
-                    Text(srv.displayName, style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = "${srv.host}:${srv.port}",
-                        style = SonderFiguresStyle.copy(color = SonderTokens.Ink2),
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Discovered on LAN (mDNS)",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            servers.forEach { srv ->
+                Card(
+                    onClick = { onSelect(srv) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        headlineContent = {
+                            Text(srv.displayName, style = MaterialTheme.typography.bodyMedium)
+                        },
+                        supportingContent = {
+                            Text(
+                                text = "${srv.host}:${srv.port}",
+                                style = SonderFiguresStyle.copy(color = SonderTokens.Ink2),
+                            )
+                        },
+                        trailingContent = {
+                            Text("Select", style = MaterialTheme.typography.labelSmall, color = SonderTokens.Ok)
+                        },
                     )
                 }
-                Text("Select", style = MaterialTheme.typography.labelSmall, color = SonderTokens.Ok)
             }
         }
     }
@@ -376,71 +397,76 @@ private fun QrScannerBox(
         onDispose { executor.shutdown() }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(SonderTokens.Soft)
-            .border(1.dp, SonderTokens.Hairline, RoundedCornerShape(14.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(260.dp)
-                .clip(RoundedCornerShape(10.dp)),
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    val previewView = PreviewView(ctx)
-                    val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
-                    cameraProviderFuture.addListener(
-                        {
-                            val provider = cameraProviderFuture.get()
-                            val preview = Preview.Builder().build().also {
-                                it.surfaceProvider = previewView.surfaceProvider
-                            }
-                            val analysis = ImageAnalysis.Builder()
-                                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                                .build()
-                                .also { analyzer ->
-                                    analyzer.setAnalyzer(executor) { imageProxy ->
-                                        if (!handled) {
-                                            decodeQr(imageProxy)?.let { qrText ->
-                                                handled = true
-                                                previewView.post { onScanned(qrText) }
-                                            }
-                                        }
-                                        imageProxy.close()
-                                    }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(260.dp)
+                    .clip(RoundedCornerShape(12.dp)),
+            ) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        val previewView = PreviewView(ctx)
+                        val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+                        cameraProviderFuture.addListener(
+                            {
+                                val provider = cameraProviderFuture.get()
+                                val preview = Preview.Builder().build().also {
+                                    it.surfaceProvider = previewView.surfaceProvider
                                 }
-                            runCatching {
-                                provider.unbindAll()
-                                provider.bindToLifecycle(
-                                    lifecycleOwner,
-                                    CameraSelector.DEFAULT_BACK_CAMERA,
-                                    preview,
-                                    analysis,
-                                )
-                            }
-                        },
-                        ContextCompat.getMainExecutor(ctx),
-                    )
-                    previewView
-                },
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Point camera at Sonder Desktop QR", style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(1.dp))
-            OutlinedButton(onClick = onClose) {
-                Text("Cancel")
+                                val analysis = ImageAnalysis.Builder()
+                                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                    .build()
+                                    .also { analyzer ->
+                                        analyzer.setAnalyzer(executor) { imageProxy ->
+                                            if (!handled) {
+                                                decodeQr(imageProxy)?.let { qrText ->
+                                                    handled = true
+                                                    previewView.post { onScanned(qrText) }
+                                                }
+                                            }
+                                            imageProxy.close()
+                                        }
+                                    }
+                                runCatching {
+                                    provider.unbindAll()
+                                    provider.bindToLifecycle(
+                                        lifecycleOwner,
+                                        CameraSelector.DEFAULT_BACK_CAMERA,
+                                        preview,
+                                        analysis,
+                                    )
+                                }
+                            },
+                            ContextCompat.getMainExecutor(ctx),
+                        )
+                        previewView
+                    },
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Point camera at Sonder Desktop QR", style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(1.dp))
+                OutlinedButton(onClick = onClose) {
+                    Text("Cancel")
+                }
             }
         }
     }

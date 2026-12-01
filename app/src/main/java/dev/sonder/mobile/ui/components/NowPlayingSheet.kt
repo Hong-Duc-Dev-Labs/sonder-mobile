@@ -1,16 +1,16 @@
 package dev.sonder.mobile.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,8 +33,13 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -60,10 +65,11 @@ import dev.sonder.mobile.playback.formatRate
 import dev.sonder.mobile.ui.screens.formatDuration
 import dev.sonder.mobile.ui.theme.SonderFiguresStyle
 import dev.sonder.mobile.ui.theme.SonderTokens
+import dev.sonder.mobile.ui.theme.rememberReducedMotion
 
 /**
  * Full-screen Now Playing stage with [AmbientBackdrop], [VinylTurntable] (or Cover toggle),
- * [LyricStage], tabular-figure seekbar, format/signal-path badge, and read-only favorite indicator.
+ * [LyricStage], tabular-figure seekbar, M3 AssistChip format badge, and M3 Expressive transport.
  */
 @Composable
 fun NowPlayingSheet(
@@ -74,6 +80,7 @@ fun NowPlayingSheet(
     modifier: Modifier = Modifier,
 ) {
     val track = playback.currentTrack ?: return
+    val reduced = rememberReducedMotion()
     var showVinyl by remember { mutableStateOf(true) }
     var showLyrics by remember { mutableStateOf(false) }
     var showSignalPath by remember { mutableStateOf(false) }
@@ -86,6 +93,19 @@ fun NowPlayingSheet(
     val liveFraction = (playback.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     val sliderFraction = if (scrubbing) scrubFraction else liveFraction
     val displayedPosMs = if (scrubbing) (scrubFraction * durationMs).toLong() else playback.positionMs
+
+    val playCornerRadius by animateDpAsState(
+        targetValue = if (playback.isPlaying) 18.dp else 34.dp,
+        animationSpec = if (reduced) {
+            snap()
+        } else {
+            spring(
+                dampingRatio = SonderTokens.SpringDampingRatio,
+                stiffness = SonderTokens.SpringStiffness,
+            )
+        },
+        label = "expressivePlayCorner",
+    )
 
     Box(modifier = modifier.fillMaxSize()) {
         AmbientBackdrop(artColors = track.artColors)
@@ -104,11 +124,16 @@ fun NowPlayingSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onDismiss) {
+                FilledTonalIconButton(
+                    onClick = onDismiss,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
+                ) {
                     Icon(
                         imageVector = Icons.Default.KeyboardArrowDown,
                         contentDescription = stringResource(R.string.now_playing_close),
-                        tint = SonderTokens.Ink,
                     )
                 }
                 Text(
@@ -116,7 +141,10 @@ fun NowPlayingSheet(
                     style = MaterialTheme.typography.titleMedium,
                     color = SonderTokens.Ink2,
                 )
-                IconButton(onClick = { showVinyl = !showVinyl }) {
+                IconToggleButton(
+                    checked = showVinyl,
+                    onCheckedChange = { showVinyl = it },
+                ) {
                     Icon(
                         imageVector = if (showVinyl) Icons.Default.Image else Icons.Default.Album,
                         contentDescription = stringResource(R.string.now_playing_toggle_cover),
@@ -125,7 +153,7 @@ fun NowPlayingSheet(
                 }
             }
 
-            // Stage: VinylTurntable or LyricStage
+            // Stage: Desktop-parity VinylTurntable or LyricStage
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -143,8 +171,13 @@ fun NowPlayingSheet(
                     VinylTurntable(
                         artUrl = repository.artUrl(track.artHash, full = true),
                         isPlaying = playback.isPlaying,
-                        progress = liveFraction,
+                        progress = sliderFraction,
                         showVinyl = showVinyl,
+                        albumTitle = track.album,
+                        durationMs = durationMs,
+                        onSeekFraction = { fraction ->
+                            backend.seekTo((fraction * durationMs).toLong())
+                        },
                     )
                 }
             }
@@ -181,40 +214,42 @@ fun NowPlayingSheet(
                     )
                 }
 
-                // Format + Signal Path pill
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(SonderTokens.Soft)
-                        .border(1.dp, SonderTokens.Hairline, RoundedCornerShape(999.dp))
-                        .clickable { showSignalPath = true }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (track.isDsd || !playback.signalPath.isBitPerfect) {
-                                    SonderTokens.Warn
-                                } else {
-                                    SonderTokens.Ok
-                                },
-                            ),
-                    )
-                    val formatBadge = if (track.isDsd) {
-                        stringResource(R.string.dsd_unsupported_badge)
-                    } else {
-                        val depth = track.bitDepth?.let { "${it}-bit" } ?: "PCM"
-                        "${track.format.uppercase()} · $depth / ${formatRate(track.sampleRate)}"
-                    }
-                    Text(
-                        text = formatBadge,
-                        style = SonderFiguresStyle.copy(color = SonderTokens.Ink),
-                    )
+                // Format + Signal Path pill (M3 AssistChip)
+                val formatBadge = if (track.isDsd) {
+                    stringResource(R.string.dsd_unsupported_badge)
+                } else {
+                    val depth = track.bitDepth?.let { "${it}-bit" } ?: "PCM"
+                    "${track.format.uppercase()} · $depth / ${formatRate(track.sampleRate)}"
                 }
+                AssistChip(
+                    onClick = { showSignalPath = true },
+                    label = {
+                        Text(
+                            text = formatBadge,
+                            style = SonderFiguresStyle.copy(color = SonderTokens.Ink),
+                        )
+                    },
+                    leadingIcon = {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (track.isDsd || !playback.signalPath.isBitPerfect) {
+                                        SonderTokens.Warn
+                                    } else {
+                                        SonderTokens.Ok
+                                    },
+                                ),
+                        )
+                    },
+                    shape = CircleShape,
+                    colors = AssistChipDefaults.assistChipColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                        labelColor = SonderTokens.Ink,
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                )
 
                 // SeekBar with tabular-numeral timestamps
                 Column {
@@ -249,53 +284,71 @@ fun NowPlayingSheet(
                     }
                 }
 
-                // Transport controls
+                // M3 Expressive transport cluster
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = { backend.toggleShuffle() }) {
+                    IconToggleButton(
+                        checked = playback.shuffleEnabled,
+                        onCheckedChange = { backend.toggleShuffle() },
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Shuffle,
                             contentDescription = stringResource(R.string.control_shuffle),
                             tint = if (playback.shuffleEnabled) SonderTokens.Ok else SonderTokens.Ink3,
                         )
                     }
-                    IconButton(onClick = { backend.previous() }) {
+                    FilledTonalIconButton(
+                        onClick = { backend.previous() },
+                        modifier = Modifier.size(48.dp),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = SonderTokens.Ink,
+                        ),
+                    ) {
                         Icon(
                             imageVector = Icons.Default.SkipPrevious,
                             contentDescription = stringResource(R.string.control_previous),
-                            tint = SonderTokens.Ink,
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.size(28.dp),
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clip(CircleShape)
-                            .background(SonderTokens.Ink)
-                            .clickable { backend.togglePlayPause() },
-                        contentAlignment = Alignment.Center,
+                    FilledIconButton(
+                        onClick = { backend.togglePlayPause() },
+                        modifier = Modifier.size(68.dp),
+                        shape = RoundedCornerShape(playCornerRadius),
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
                     ) {
                         Icon(
                             imageVector = if (playback.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                             contentDescription = stringResource(
                                 if (playback.isPlaying) R.string.control_pause else R.string.control_play,
                             ),
-                            tint = SonderTokens.Canvas,
                             modifier = Modifier.size(34.dp),
                         )
                     }
-                    IconButton(onClick = { backend.next() }) {
+                    FilledTonalIconButton(
+                        onClick = { backend.next() },
+                        modifier = Modifier.size(48.dp),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = SonderTokens.Ink,
+                        ),
+                    ) {
                         Icon(
                             imageVector = Icons.Default.SkipNext,
                             contentDescription = stringResource(R.string.control_next),
-                            tint = SonderTokens.Ink,
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.size(28.dp),
                         )
                     }
-                    IconButton(onClick = { backend.cycleRepeatMode() }) {
+                    IconToggleButton(
+                        checked = playback.repeatMode != RepeatModeSetting.Off,
+                        onCheckedChange = { backend.cycleRepeatMode() },
+                    ) {
                         Icon(
                             imageVector = if (playback.repeatMode == RepeatModeSetting.One) {
                                 Icons.Default.RepeatOne
@@ -319,25 +372,38 @@ fun NowPlayingSheet(
                         .padding(top = 4.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
-                    IconButton(onClick = { showLyrics = !showLyrics }) {
+                    IconToggleButton(
+                        checked = showLyrics,
+                        onCheckedChange = { showLyrics = it },
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Lyrics,
                             contentDescription = stringResource(R.string.action_lyrics),
                             tint = if (showLyrics) SonderTokens.Ok else SonderTokens.Ink2,
                         )
                     }
-                    IconButton(onClick = { showSignalPath = true }) {
+                    FilledTonalIconButton(
+                        onClick = { showSignalPath = true },
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
+                            contentColor = if (playback.signalPath.isBitPerfect) SonderTokens.Ok else SonderTokens.Ink2,
+                        ),
+                    ) {
                         Icon(
                             imageVector = Icons.Default.GraphicEq,
                             contentDescription = stringResource(R.string.signal_path_title),
-                            tint = if (playback.signalPath.isBitPerfect) SonderTokens.Ok else SonderTokens.Ink2,
                         )
                     }
-                    IconButton(onClick = { showQueue = true }) {
+                    FilledTonalIconButton(
+                        onClick = { showQueue = true },
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
+                            contentColor = SonderTokens.Ink2,
+                        ),
+                    ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                             contentDescription = stringResource(R.string.action_queue),
-                            tint = SonderTokens.Ink2,
                         )
                     }
                 }
