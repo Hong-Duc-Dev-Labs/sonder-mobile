@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import dev.sonder.mobile.playback.RustCoreBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -241,57 +242,73 @@ class LocalLibraryScanner(
         now: Long,
     ) {
         val uri = Uri.parse(file.documentUri)
-        val headerInfo = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                AudioHeaderParser.parse(stream, file.extension)
-            }
-        }.getOrNull()
-
-        var title: String? = null
-        var artist: String? = null
-        var albumArtist: String? = null
-        var albumTag: String? = null
-        var trackNo: Int? = null
-        var discNo: Int? = null
-        var year: Int? = null
-        var genre: String? = null
-        var durationMs = headerInfo?.durationMs ?: 0L
-        var sampleRate = headerInfo?.sampleRate ?: 0
-        var bitDepth = headerInfo?.bitDepth
-        val channels = headerInfo?.channels ?: 2
-        var artBytes: ByteArray? = null
-
-        val retriever = MediaMetadataRetriever()
-        try {
-            retriever.setDataSource(context, uri)
-            title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.trim()?.takeIf { it.isNotEmpty() }
-            artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.trim()?.takeIf { it.isNotEmpty() }
-            albumArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.trim()?.takeIf { it.isNotEmpty() }
-            albumTag = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.trim()?.takeIf { it.isNotEmpty() }
-            trackNo = parseTrackOrDiscNumber(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER))
-            discNo = parseTrackOrDiscNumber(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER))
-            year = parseYear(
-                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)
-                    ?: retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE),
-            )
-            genre = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)?.trim()?.takeIf { it.isNotEmpty() }
-
-            if (durationMs <= 0L) {
-                durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (sampleRate <= 0) {
-                    sampleRate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull() ?: 0
+        val nativeMeta = if (RustCoreBridge.isAvailable) {
+            runCatching {
+                context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                    RustCoreBridge.probeFd(pfd.fd, file.extension)
                 }
-                if (bitDepth == null) {
-                    bitDepth = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE)?.toIntOrNull()
+            }.getOrNull()
+        } else {
+            null
+        }
+
+        val headerInfo = if (nativeMeta == null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    AudioHeaderParser.parse(stream, file.extension)
                 }
+            }.getOrNull()
+        } else {
+            null
+        }
+
+        var title: String? = nativeMeta?.title
+        var artist: String? = nativeMeta?.artist
+        var albumArtist: String? = nativeMeta?.albumArtist
+        var albumTag: String? = nativeMeta?.album
+        var trackNo: Int? = nativeMeta?.trackNo?.toInt()
+        var discNo: Int? = nativeMeta?.discNo?.toInt()
+        var year: Int? = nativeMeta?.year
+        var genre: String? = nativeMeta?.genre
+        var durationMs = nativeMeta?.durationMs?.toLong() ?: headerInfo?.durationMs ?: 0L
+        var sampleRate = nativeMeta?.sampleRate?.toInt() ?: headerInfo?.sampleRate ?: 0
+        var bitDepth = nativeMeta?.bitDepth?.toInt() ?: headerInfo?.bitDepth
+        val channels = nativeMeta?.channels?.toInt() ?: headerInfo?.channels ?: 2
+        var artBytes: ByteArray? = nativeMeta?.coverBytes
+
+        if (nativeMeta == null) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, uri)
+                title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.trim()?.takeIf { it.isNotEmpty() }
+                artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.trim()?.takeIf { it.isNotEmpty() }
+                albumArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.trim()?.takeIf { it.isNotEmpty() }
+                albumTag = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.trim()?.takeIf { it.isNotEmpty() }
+                trackNo = parseTrackOrDiscNumber(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER))
+                discNo = parseTrackOrDiscNumber(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER))
+                year = parseYear(
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)
+                        ?: retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE),
+                )
+                genre = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)?.trim()?.takeIf { it.isNotEmpty() }
+
+                if (durationMs <= 0L) {
+                    durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    if (sampleRate <= 0) {
+                        sampleRate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull() ?: 0
+                    }
+                    if (bitDepth == null) {
+                        bitDepth = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE)?.toIntOrNull()
+                    }
+                }
+                artBytes = retriever.embeddedPicture
+            } catch (_: Throwable) {
+                // Fall back to headerInfo + filename when MediaMetadataRetriever cannot read a format (e.g. DSF/DFF).
+            } finally {
+                runCatching { retriever.release() }
             }
-            artBytes = retriever.embeddedPicture
-        } catch (_: Throwable) {
-            // Fall back to headerInfo + filename when MediaMetadataRetriever cannot read a format (e.g. DSF/DFF).
-        } finally {
-            runCatching { retriever.release() }
         }
 
         if (sampleRate <= 0) sampleRate = 44100
@@ -309,7 +326,7 @@ class LocalLibraryScanner(
             artColors = runCatching { ArtColorExtractor.extractCoverColorsFromBytes(artBytes) }.getOrDefault(emptyList())
         }
 
-        val lyricsText = file.lrcUri?.let { lrcUriStr ->
+        val sidecarLyrics = file.lrcUri?.let { lrcUriStr ->
             runCatching {
                 context.contentResolver.openInputStream(Uri.parse(lrcUriStr))?.use { stream ->
                     val bytes = stream.readBytes()
@@ -317,6 +334,7 @@ class LocalLibraryScanner(
                 }
             }.getOrNull()
         }
+        val lyricsText = sidecarLyrics ?: nativeMeta?.lyrics
 
         val identity = AlbumGrouping.computeAlbumIdentity(
             albumTag = albumTag,
@@ -347,15 +365,19 @@ class LocalLibraryScanner(
             discNo = discNo,
             year = year,
             genre = genre,
-            format = headerInfo?.format ?: file.extension,
+            format = nativeMeta?.format ?: headerInfo?.format ?: file.extension,
             sampleRate = sampleRate,
             bitDepth = bitDepth,
             channels = channels,
-            isDsd = headerInfo?.isDsd ?: (file.extension == "dsf" || file.extension == "dff"),
+            isDsd = nativeMeta?.isDsd ?: headerInfo?.isDsd ?: (file.extension == "dsf" || file.extension == "dff"),
             durationMs = durationMs.coerceAtLeast(0L),
             artHash = artHash,
             artColorsJson = artColorsJson,
             lyricsText = lyricsText,
+            rgTrackGain = nativeMeta?.rgTrackGain,
+            rgTrackPeak = nativeMeta?.rgTrackPeak,
+            rgAlbumGain = nativeMeta?.rgAlbumGain,
+            rgAlbumPeak = nativeMeta?.rgAlbumPeak,
             addedAt = now,
         )
 

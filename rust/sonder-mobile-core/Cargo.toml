@@ -1,0 +1,21 @@
+[package]
+name = "sonder-mobile-core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "sonder_mobile_core"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/uniffi_bindgen.rs"
+
+[dependencies]
+sonder-decode = { path = "D:/Dev/Sonder/crates/sonder-decode" }
+sonder-dsp = { path = "D:/Dev/Sonder/crates/sonder-dsp" }
+lofty = "0.25.5"
+thiserror = "2.0.21"
+uniffi = { version = "0.29", features = ["cli"] }
+libc = "0.2"

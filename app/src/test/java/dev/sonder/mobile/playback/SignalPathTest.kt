@@ -154,4 +154,39 @@ class SignalPathTest {
             formatOutputCapabilities(usbDac),
         )
     }
+
+    @Test
+    fun rustDecoderDsdReportsLosslessDsdToPcm() {
+        val path = computeSignalPath(
+            track = sampleTrack("dsf", isDsd = true).copy(sampleRate = 2_822_400, bitDepth = 1),
+            usbOutput = UsbOutputStatus(
+                deviceName = "FiiO K7",
+                isUsbDac = true,
+                bitPerfectActive = true,
+                negotiatedSampleRate = 176_400,
+                negotiatedBitDepth = 24,
+            ),
+            isLocalSource = true,
+            usingRustDecoder = true,
+        )
+        assertTrue(path.isBitPerfect)
+        assertTrue(path.isLossless)
+        assertEquals("Bit-Perfect · DSD → 176.4 kHz / 24-bit", path.summary)
+        assertTrue(path.stages.any { it.title == "Rust DSP" && it.detail.contains("176.4 kHz") })
+        assertEquals("Local Storage (UniFFI)", path.stages.first { it.title == "Transport" }.detail)
+    }
+
+    @Test
+    fun rustDecoderAlacReportsRustDecodeWithoutServerDecode() {
+        val path = computeSignalPath(
+            track = sampleTrack("alac"),
+            usbOutput = UsbOutputStatus(),
+            isLocalSource = true,
+            usingRustDecoder = true,
+        )
+        assertFalse(path.isBitPerfect)
+        assertTrue(path.isLossless)
+        assertTrue(path.stages.any { it.title == "Rust Decode" })
+        assertFalse(path.stages.any { it.title == "Server Decode" })
+    }
 }

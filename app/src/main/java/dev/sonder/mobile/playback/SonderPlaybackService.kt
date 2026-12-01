@@ -4,6 +4,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -11,6 +13,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -40,6 +43,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.Call
 import okhttp3.OkHttpClient
+import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -63,14 +67,12 @@ object PlaybackClientHolder {
  * and lossless FLAC/WAV (and server-decoded ALAC/AIFF WAV) HTTP Range streaming.
  */
 class SonderPlaybackService : MediaSessionService() {
-    companion object {
-        const val ACTION_SELECT_AUDIO_OUTPUT = "dev.sonder.mobile.action.SELECT_AUDIO_OUTPUT"
-        const val EXTRA_DEVICE_ID = "device_id"
-    }
-
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
     private val usbHelper by lazy { UsbBitPerfectHelper(this) }
+    private var rustSessionPlayer: RustMediaSessionPlayer? = null
+    private var rustStateJob: Job? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val sessionCallback = object : MediaSession.Callback {
         @OptIn(UnstableApi::class)
@@ -113,6 +115,8 @@ class SonderPlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+        activeService = WeakReference(this)
+
         val httpDataSourceFactory = OkHttpDataSource.Factory(PlaybackClientHolder.dynamicCallFactory)
         val dataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
         val mediaSourceFactory = DefaultMediaSourceFactory(this)
@@ -133,19 +137,160 @@ class SonderPlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, player)
             .setCallback(sessionCallback)
             .build()
+        pendingRustBackend?.let { attachRustBackend(it) }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
         mediaSession
 
+    @OptIn(UnstableApi::class)
     override fun onDestroy() {
-        mediaSession?.run {
-            player.release()
-            release()
-        }
-        exoPlayer = null
+        activeService = null
+        rustStateJob?.cancel()
+        rustStateJob = null
+        rustSessionPlayer?.release()
+        rustSessionPlayer = null
+        mediaSession?.release()
         mediaSession = null
+        exoPlayer?.release()
+        exoPlayer = null
+        serviceScope.cancel()
         super.onDestroy()
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun attachRustBackend(backend: RustPlaybackBackend?) {
+        val session = mediaSession ?: return
+        rustStateJob?.cancel()
+        rustStateJob = null
+        if (backend == null) {
+            rustSessionPlayer?.release()
+            rustSessionPlayer = null
+            exoPlayer?.let { session.player = it }
+            return
+        }
+        val bridgePlayer = RustMediaSessionPlayer(backend)
+        rustSessionPlayer?.release()
+        rustSessionPlayer = bridgePlayer
+        session.player = bridgePlayer
+        rustStateJob = serviceScope.launch {
+            backend.state.collect {
+                bridgePlayer.notifyStateChanged()
+            }
+        }
+    }
+
+    companion object {
+        const val ACTION_SELECT_AUDIO_OUTPUT = "dev.sonder.mobile.action.SELECT_AUDIO_OUTPUT"
+        const val EXTRA_DEVICE_ID = "device_id"
+
+        private val mainHandler = Handler(Looper.getMainLooper())
+
+        @Volatile
+        private var activeService: WeakReference<SonderPlaybackService>? = null
+
+        @Volatile
+        private var pendingRustBackend: RustPlaybackBackend? = null
+
+        fun setActiveRustBackend(backend: RustPlaybackBackend?) {
+            pendingRustBackend = backend
+            mainHandler.post {
+                activeService?.get()?.attachRustBackend(backend)
+            }
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+private class RustMediaSessionPlayer(
+    private val backend: RustPlaybackBackend,
+) : SimpleBasePlayer(Looper.getMainLooper()) {
+
+    fun notifyStateChanged() {
+        invalidateState()
+    }
+
+    override fun getState(): State {
+        val s = backend.state.value
+        val items = s.queue.map { track ->
+            val meta = MediaMetadata.Builder()
+                .setTitle(track.title)
+                .setArtist(track.artist)
+                .setAlbumTitle(track.album)
+                .apply {
+                    backend.currentArtUrl(track.artHash)?.let { setArtworkUri(Uri.parse(it)) }
+                }
+                .build()
+            MediaItemData.Builder(track.id.toString())
+                .setMediaMetadata(meta)
+                .setDurationUs(track.durationMs.coerceAtLeast(0L) * 1000L)
+                .build()
+        }
+        val commands = Player.Commands.Builder()
+            .addAll(
+                Player.COMMAND_PLAY_PAUSE,
+                Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+                Player.COMMAND_SEEK_TO_NEXT,
+                Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                Player.COMMAND_SEEK_TO_PREVIOUS,
+                Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                Player.COMMAND_SEEK_TO_MEDIA_ITEM,
+                Player.COMMAND_STOP,
+                Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
+                Player.COMMAND_GET_METADATA,
+                Player.COMMAND_GET_TIMELINE,
+            )
+            .build()
+        val playbackState = when {
+            s.queue.isEmpty() -> Player.STATE_IDLE
+            s.isBuffering -> Player.STATE_BUFFERING
+            else -> Player.STATE_READY
+        }
+        return State.Builder()
+            .setAvailableCommands(commands)
+            .setPlayWhenReady(s.isPlaying, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            .setPlaybackState(playbackState)
+            .setPlaylist(items)
+            .setCurrentMediaItemIndex(if (s.currentIndex in s.queue.indices) s.currentIndex else C.INDEX_UNSET)
+            .setContentPositionMs(s.positionMs.coerceAtLeast(0L))
+            .build()
+    }
+
+    override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+        if (playWhenReady) backend.play() else backend.pause()
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleSeek(
+        mediaItemIndex: Int,
+        positionMs: Long,
+        seekCommand: @Player.Command Int,
+    ): ListenableFuture<*> {
+        when (seekCommand) {
+            Player.COMMAND_SEEK_TO_NEXT,
+            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+            -> backend.next()
+
+            Player.COMMAND_SEEK_TO_PREVIOUS,
+            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+            -> backend.previous()
+
+            Player.COMMAND_SEEK_TO_MEDIA_ITEM -> {
+                if (mediaItemIndex >= 0 && mediaItemIndex != backend.state.value.currentIndex) {
+                    backend.jumpToIndex(mediaItemIndex)
+                } else {
+                    backend.seekTo(positionMs)
+                }
+            }
+
+            else -> backend.seekTo(positionMs)
+        }
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleStop(): ListenableFuture<*> {
+        backend.stop()
+        return Futures.immediateVoidFuture()
     }
 }
 
@@ -453,7 +598,7 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
         val track = currentState.currentTrack
         val updatedSignalPath = if (track != null && !track.isDsd) {
             val usbStatus = usbHelper.negotiateForTrack(track.sampleRate, track.bitDepth, effectiveSelected)
-            computeSignalPath(track, usbStatus)
+            computeSignalPath(track, usbStatus, isLocalSource = queueIsLocalSource)
         } else {
             currentState.signalPath
         }

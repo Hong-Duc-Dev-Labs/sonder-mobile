@@ -104,15 +104,43 @@ interface PlaybackBackend {
 }
 
 /**
+ * Pure routing check: returns `true` when [streamUrl] is a local URI and [format] is handled
+ * natively by the Rust `sonder-decode` + `sonder-dsp` UniFFI backend.
+ */
+fun shouldUseRustBackend(
+    streamUrl: String,
+    format: String,
+    rustAvailable: Boolean = RustCoreBridge.isAvailable,
+): Boolean {
+    if (!rustAvailable) return false
+    val isLocal = streamUrl.startsWith("content://") || streamUrl.startsWith("file://")
+    if (!isLocal) return false
+    return format.trim().lowercase() in RUST_DECODED_FORMATS
+}
+
+private val RUST_DECODED_FORMATS = setOf(
+    "dsf",
+    "dff",
+    "aiff",
+    "aif",
+    "aifc",
+    "alac",
+    "m4a",
+    "flac",
+    "wav",
+)
+
+/**
  * Pure computation of the truthful Signal Path for UI display and unit testing.
  */
 fun computeSignalPath(
     track: TrackDto?,
     usbOutput: UsbOutputStatus,
     isLocalSource: Boolean = false,
+    usingRustDecoder: Boolean = false,
 ): SignalPathState {
     if (track == null) return SignalPathState()
-    if (track.isDsd) {
+    if (track.isDsd && !usingRustDecoder) {
         return SignalPathState(
             isBitPerfect = false,
             isLossless = false,
@@ -129,8 +157,8 @@ fun computeSignalPath(
 
     val codecUpper = track.format.uppercase()
     val rateStr = formatRate(track.sampleRate)
-    val depthStr = track.bitDepth?.let { "$it-bit" } ?: "PCM"
-    val decodedOnServer = !isLocalSource && (
+    val depthStr = if (track.isDsd) "1-bit DSD" else track.bitDepth?.let { "$it-bit" } ?: "PCM"
+    val decodedOnServer = !isLocalSource && !usingRustDecoder && (
         track.format.equals("alac", ignoreCase = true) ||
             track.format.equals("aiff", ignoreCase = true)
         )
@@ -143,7 +171,23 @@ fun computeSignalPath(
                 isLossless = true,
             ),
         )
-        if (decodedOnServer) {
+        if (usingRustDecoder && track.isDsd) {
+            add(
+                SignalPathStage(
+                    title = "Rust DSP",
+                    detail = "DSD → PCM (176.4 kHz / 24-bit)",
+                    isLossless = true,
+                ),
+            )
+        } else if (usingRustDecoder) {
+            add(
+                SignalPathStage(
+                    title = "Rust Decode",
+                    detail = "sonder-decode ($codecUpper → PCM)",
+                    isLossless = true,
+                ),
+            )
+        } else if (decodedOnServer) {
             add(
                 SignalPathStage(
                     title = "Server Decode",
@@ -155,7 +199,11 @@ fun computeSignalPath(
         add(
             SignalPathStage(
                 title = "Transport",
-                detail = if (isLocalSource) "Local Storage" else "Pinned-TLS LAN HTTPS",
+                detail = when {
+                    usingRustDecoder -> "Local Storage (UniFFI)"
+                    isLocalSource -> "Local Storage"
+                    else -> "Pinned-TLS LAN HTTPS"
+                },
                 isLossless = true,
             ),
         )
@@ -170,8 +218,10 @@ fun computeSignalPath(
 
     val bitPerfect = usbOutput.isUsbDac && usbOutput.bitPerfectActive
     val summary = when {
+        track.isDsd && bitPerfect -> "Bit-Perfect · DSD → 176.4 kHz / 24-bit"
+        track.isDsd -> "Lossless DSD → PCM · 176.4 kHz / 24-bit"
         bitPerfect -> "Bit-Perfect · $rateStr / $depthStr"
-        isLocalSource -> "Lossless Local · $rateStr / $depthStr"
+        isLocalSource || usingRustDecoder -> "Lossless Local · $rateStr / $depthStr"
         else -> "Lossless Stream · $rateStr / $depthStr"
     }
 

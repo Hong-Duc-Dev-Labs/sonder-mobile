@@ -133,7 +133,7 @@ import dev.sonder.mobile.data.local.LocalLibraryScanner
 import dev.sonder.mobile.data.local.ScanProgressState
 import dev.sonder.mobile.data.local.resolveActiveLibrarySource
 import java.io.File
-import dev.sonder.mobile.playback.Media3PlaybackBackend
+import dev.sonder.mobile.playback.HybridPlaybackBackend
 import dev.sonder.mobile.playback.PlaybackClientHolder
 import dev.sonder.mobile.playback.PlaybackState
 import dev.sonder.mobile.ui.components.AmbientBackdrop
@@ -298,7 +298,7 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
         ActiveLibrarySource.None -> null
     }
 
-    val playback = remember(context) { Media3PlaybackBackend(context) }
+    val playback = remember(context) { HybridPlaybackBackend(context) }
     val playbackState by playback.state.collectAsState()
 
     DisposableEffect(playback) {

@@ -1,0 +1,98 @@
+package dev.sonder.mobile.playback
+
+import android.content.Context
+import dev.sonder.mobile.data.TrackDto
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * Coordinates [Media3PlaybackBackend] (remote HTTP Range & fallback) and [RustPlaybackBackend]
+ * (local lossless PCM + DSD-to-PCM via UniFFI) behind a single [PlaybackBackend].
+ */
+class HybridPlaybackBackend(context: Context) : PlaybackBackend {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val media3 = Media3PlaybackBackend(context)
+    private val rust = RustPlaybackBackend(context)
+
+    private val _state = MutableStateFlow(PlaybackState())
+    override val state: StateFlow<PlaybackState> = _state.asStateFlow()
+
+    private var usingRust = false
+    private var forwardJob: Job? = null
+
+    init {
+        attachCollector(media3)
+    }
+
+    private fun attachCollector(backend: PlaybackBackend) {
+        forwardJob?.cancel()
+        forwardJob = scope.launch {
+            backend.state.collect { _state.value = it }
+        }
+    }
+
+    private fun active(): PlaybackBackend = if (usingRust) rust else media3
+
+    override fun playQueue(
+        tracks: List<TrackDto>,
+        startIndex: Int,
+        streamUrlOf: (Long) -> String,
+        artUrlOf: (String?) -> String?,
+    ) {
+        if (tracks.isEmpty() || startIndex !in tracks.indices) return
+        val selected = tracks[startIndex]
+        val url = streamUrlOf(selected.id)
+        val useRust = shouldUseRustBackend(url, selected.format)
+
+        if (useRust != usingRust) {
+            active().stop()
+            usingRust = useRust
+            if (useRust) {
+                SonderPlaybackService.setActiveRustBackend(rust)
+                attachCollector(rust)
+            } else {
+                SonderPlaybackService.setActiveRustBackend(null)
+                attachCollector(media3)
+            }
+        }
+        active().playQueue(tracks, startIndex, streamUrlOf, artUrlOf)
+    }
+
+    override fun play() = active().play()
+    override fun pause() = active().pause()
+    override fun togglePlayPause() = active().togglePlayPause()
+    override fun seekTo(positionMs: Long) = active().seekTo(positionMs)
+    override fun next() = active().next()
+    override fun previous() = active().previous()
+    override fun cycleRepeatMode() = active().cycleRepeatMode()
+    override fun toggleShuffle() = active().toggleShuffle()
+    override fun jumpToIndex(index: Int) = active().jumpToIndex(index)
+    override fun removeFromQueue(index: Int) = active().removeFromQueue(index)
+    override fun moveQueueItem(fromIndex: Int, toIndex: Int) = active().moveQueueItem(fromIndex, toIndex)
+
+    override fun selectAudioOutput(deviceId: Int?) {
+        media3.selectAudioOutput(deviceId)
+        rust.selectAudioOutput(deviceId)
+    }
+
+    override fun stop() {
+        media3.stop()
+        rust.stop()
+        SonderPlaybackService.setActiveRustBackend(null)
+    }
+
+    override fun release() {
+        forwardJob?.cancel()
+        SonderPlaybackService.setActiveRustBackend(null)
+        media3.release()
+        rust.release()
+        scope.cancel()
+    }
+}
