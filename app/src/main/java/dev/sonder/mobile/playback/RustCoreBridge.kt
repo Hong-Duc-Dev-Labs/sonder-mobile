@@ -1,5 +1,6 @@
 package dev.sonder.mobile.playback
 
+import android.util.Log
 import uniffi.sonder_mobile_core.ApoParseResult
 import uniffi.sonder_mobile_core.LocalAudioMeta
 import uniffi.sonder_mobile_core.ProgressiveStreamControl
@@ -17,6 +18,8 @@ import uniffi.sonder_mobile_core.probeAudioFd
  * `.so` libraries are not loaded.
  */
 object RustCoreBridge {
+    private const val TAG = "SonderRustBridge"
+
     val isAvailable: Boolean by lazy {
         runCatching {
             System.loadLibrary("sonder_mobile_core")
@@ -26,17 +29,23 @@ object RustCoreBridge {
 
     fun probeFd(fd: Int, extHint: String): LocalAudioMeta? {
         if (!isAvailable) return null
-        return runCatching { probeAudioFd(fd, extHint) }.getOrNull()
+        return runCatching { probeAudioFd(fd, extHint) }
+            .onFailure { Log.w(TAG, "probeFd failed (ext=$extHint): ${it.message}", it) }
+            .getOrNull()
     }
 
     fun openDecoderFd(fd: Int, extHint: String): RustAudioDecoder? {
         if (!isAvailable) return null
-        return runCatching { RustAudioDecoder.openFd(fd, extHint) }.getOrNull()
+        return runCatching { RustAudioDecoder.openFd(fd, extHint) }
+            .onFailure { Log.e(TAG, "openDecoderFd failed (ext=$extHint): ${it.message}", it) }
+            .getOrNull()
     }
 
     fun openDecoderPath(path: String, extHint: String): RustAudioDecoder? {
         if (!isAvailable) return null
-        return runCatching { RustAudioDecoder.openPath(path, extHint) }.getOrNull()
+        return runCatching { RustAudioDecoder.openPath(path, extHint) }
+            .onFailure { Log.e(TAG, "openDecoderPath failed (ext=$extHint): ${it.message}", it) }
+            .getOrNull()
     }
 
     fun createProgressiveControl(contentLength: Long?): ProgressiveStreamControl? {
