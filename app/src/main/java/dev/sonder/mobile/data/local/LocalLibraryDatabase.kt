@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -12,7 +14,7 @@ import androidx.room.RoomDatabase
         LocalTrackEntity::class,
         LocalTrackFtsEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class LocalLibraryDatabase : RoomDatabase() {
@@ -21,6 +23,15 @@ abstract class LocalLibraryDatabase : RoomDatabase() {
     abstract fun trackDao(): LocalTrackDao
 
     companion object {
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE local_tracks ADD COLUMN rgTrackGain REAL")
+                db.execSQL("ALTER TABLE local_tracks ADD COLUMN rgTrackPeak REAL")
+                db.execSQL("ALTER TABLE local_tracks ADD COLUMN rgAlbumGain REAL")
+                db.execSQL("ALTER TABLE local_tracks ADD COLUMN rgAlbumPeak REAL")
+            }
+        }
+
         @Volatile
         private var instance: LocalLibraryDatabase? = null
 
@@ -30,7 +41,7 @@ abstract class LocalLibraryDatabase : RoomDatabase() {
                     context.applicationContext,
                     LocalLibraryDatabase::class.java,
                     "sonder_local_library.db",
-                ).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
             }
         }
     }
