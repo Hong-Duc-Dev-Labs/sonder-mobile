@@ -43,7 +43,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,6 +72,7 @@ import dev.sonder.mobile.ui.components.SonderEmptyState
 import dev.sonder.mobile.ui.components.SonderErrorState
 import dev.sonder.mobile.ui.components.SonderGroupedListContainer
 import dev.sonder.mobile.ui.components.SonderLoadingState
+import dev.sonder.mobile.ui.components.SonderPullToRefreshBox
 import dev.sonder.mobile.ui.theme.SonderFiguresStyle
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -187,7 +187,7 @@ fun HomeScreen(
             windowInsets = WindowInsets(0),
         )
 
-        PullToRefreshBox(
+        SonderPullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = { scope.launch { fetchHome(isRefresh = true) } },
             modifier = Modifier.weight(1f).fillMaxWidth(),
