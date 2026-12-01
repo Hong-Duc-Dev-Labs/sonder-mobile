@@ -15,16 +15,26 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +51,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -77,7 +88,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -85,14 +98,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -131,9 +150,11 @@ import dev.sonder.mobile.ui.screens.PairScreen
 import dev.sonder.mobile.ui.screens.PlaylistDetailScreen
 import dev.sonder.mobile.ui.screens.SearchScreen
 import dev.sonder.mobile.ui.screens.SettingsScreen
+import dev.sonder.mobile.ui.theme.SonderMotion
 import dev.sonder.mobile.ui.theme.SonderTheme
 import dev.sonder.mobile.ui.theme.SonderTokens
 import dev.sonder.mobile.ui.theme.rememberReducedMotion
+import dev.sonder.mobile.ui.theme.tabSlideDirection
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
@@ -161,6 +182,23 @@ private sealed interface NavDestination {
     data class Album(val id: Long) : NavDestination
     data class Artist(val id: Long) : NavDestination
     data class Playlist(val id: Long) : NavDestination
+}
+
+private fun NavDestination.isRootTab(): Boolean = when (this) {
+    NavDestination.Home,
+    NavDestination.Library,
+    NavDestination.Search,
+    NavDestination.Settings,
+    -> true
+    else -> false
+}
+
+private fun NavDestination.rootTabOrdinal(): Int? = when (this) {
+    NavDestination.Home -> 0
+    NavDestination.Library -> 1
+    NavDestination.Search -> 2
+    NavDestination.Settings -> 3
+    else -> null
 }
 
 private fun RootTab.toDestination(): NavDestination = when (this) {
@@ -551,138 +589,167 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                                 }
                             }
 
-                            when (val dest = destination) {
-                                NavDestination.Home -> HomeScreen(
-                                    connectionState = connectionState,
-                                    repository = repository,
-                                    onOpenAlbum = { destination = NavDestination.Album(it) },
-                                    onOpenPlaylist = { destination = NavDestination.Playlist(it) },
-                                    onPlayTracks = playTracks,
-                                    onOpenSettings = selectSettings,
-                                    isLocalLibrary = isLocalLibrary,
-                                    onAddLocalFolder = requestAddLocalFolder,
-                                )
-                                NavDestination.Library -> LibraryHubScreen(
-                                    connectionState = connectionState,
-                                    repository = repository,
-                                    onOpenAlbum = { destination = NavDestination.Album(it) },
-                                    onOpenArtist = { destination = NavDestination.Artist(it) },
-                                    onOpenPlaylist = { destination = NavDestination.Playlist(it) },
-                                    onPlayTracks = playTracks,
-                                    onOpenSettings = selectSettings,
-                                    onAddLocalFolder = requestAddLocalFolder,
-                                )
-                                NavDestination.Search -> SearchScreen(
-                                    connectionState = connectionState,
-                                    repository = repository,
-                                    onPlayTracks = playTracks,
-                                    onOpenSettings = selectSettings,
-                                    onAddLocalFolder = requestAddLocalFolder,
-                                )
-                                NavDestination.Settings -> SettingsScreen(
-                                    connectionState = connectionState,
-                                    playbackState = playbackState,
-                                    appVersion = appVersion,
-                                    onOpenPairing = { destination = NavDestination.Pair },
-                                    onConnect = {
-                                        connectionState = DesktopConnectionReducer.onReconnectRequested(connectionState)
-                                        retryEpoch++
-                                    },
-                                    onDisconnect = {
-                                        playback.stop()
-                                        nowPlayingOpen = false
-                                        connectionState = DesktopConnectionReducer.onDisconnectRequested(connectionState)
-                                    },
-                                    onForgetServer = {
-                                        val removedName = connectionState.config?.serverName
-                                        playback.stop()
-                                        nowPlayingOpen = false
-                                        connectionState = DesktopConnectionReducer.onForgetServer(connectionState)
-                                        scope.launch {
-                                            pairingStore.clear()
-                                            if (!removedName.isNullOrBlank()) {
-                                                snackbarHostState.showSnackbar(
-                                                    message = context.getString(R.string.forgotten_snackbar, removedName),
-                                                    duration = SnackbarDuration.Short,
-                                                )
+                            val activeRootTab = destination.takeIf { it.isRootTab() }
+                            RetainedRootTabs(
+                                activeRoot = activeRootTab,
+                                reducedMotion = reduced,
+                            ) { rootTab ->
+                                when (rootTab) {
+                                    NavDestination.Home -> HomeScreen(
+                                        connectionState = connectionState,
+                                        repository = repository,
+                                        onOpenAlbum = { destination = NavDestination.Album(it) },
+                                        onOpenPlaylist = { destination = NavDestination.Playlist(it) },
+                                        onPlayTracks = playTracks,
+                                        onOpenSettings = selectSettings,
+                                        isLocalLibrary = isLocalLibrary,
+                                        onAddLocalFolder = requestAddLocalFolder,
+                                    )
+                                    NavDestination.Library -> LibraryHubScreen(
+                                        connectionState = connectionState,
+                                        repository = repository,
+                                        onOpenAlbum = { destination = NavDestination.Album(it) },
+                                        onOpenArtist = { destination = NavDestination.Artist(it) },
+                                        onOpenPlaylist = { destination = NavDestination.Playlist(it) },
+                                        onPlayTracks = playTracks,
+                                        onOpenSettings = selectSettings,
+                                        onAddLocalFolder = requestAddLocalFolder,
+                                    )
+                                    NavDestination.Search -> SearchScreen(
+                                        connectionState = connectionState,
+                                        repository = repository,
+                                        onPlayTracks = playTracks,
+                                        onOpenSettings = selectSettings,
+                                        onAddLocalFolder = requestAddLocalFolder,
+                                    )
+                                    NavDestination.Settings -> SettingsScreen(
+                                        connectionState = connectionState,
+                                        playbackState = playbackState,
+                                        appVersion = appVersion,
+                                        onOpenPairing = { destination = NavDestination.Pair },
+                                        onConnect = {
+                                            connectionState = DesktopConnectionReducer.onReconnectRequested(connectionState)
+                                            retryEpoch++
+                                        },
+                                        onDisconnect = {
+                                            playback.stop()
+                                            nowPlayingOpen = false
+                                            connectionState = DesktopConnectionReducer.onDisconnectRequested(connectionState)
+                                        },
+                                        onForgetServer = {
+                                            val removedName = connectionState.config?.serverName
+                                            playback.stop()
+                                            nowPlayingOpen = false
+                                            connectionState = DesktopConnectionReducer.onForgetServer(connectionState)
+                                            scope.launch {
+                                                pairingStore.clear()
+                                                if (!removedName.isNullOrBlank()) {
+                                                    snackbarHostState.showSnackbar(
+                                                        message = context.getString(R.string.forgotten_snackbar, removedName),
+                                                        duration = SnackbarDuration.Short,
+                                                    )
+                                                }
                                             }
+                                        },
+                                        localRoots = localRoots,
+                                        localAlbumCount = localAlbumCount,
+                                        localTrackCount = localTrackCount,
+                                        scanProgress = scanProgress,
+                                        sourceMode = sourceMode,
+                                        onSourceModeChange = { mode ->
+                                            scope.launch { sourcePrefs.setSourceMode(mode) }
+                                        },
+                                        onAddLocalFolder = requestAddLocalFolder,
+                                        onScanMediaStore = requestScanMediaStore,
+                                        onRescanLocal = {
+                                            scope.launch { localScanner.scanAllRoots() }
+                                        },
+                                        onRemoveLocalRoot = { rootId ->
+                                            scope.launch { localScanner.removeRoot(rootId) }
+                                        },
+                                        onSelectAudioOutput = { playback.selectAudioOutput(it) },
+                                    )
+                                    else -> Unit
+                                }
+                            }
+
+                            val detailDestination = destination.takeUnless { it.isRootTab() }
+                            AnimatedContent(
+                                targetState = detailDestination,
+                                modifier = Modifier.fillMaxSize(),
+                                transitionSpec = {
+                                    if (reduced) {
+                                        EnterTransition.None togetherWith ExitTransition.None
+                                    } else {
+                                        (fadeIn(tween(SonderMotion.TabFadeInDurationMs)) + scaleIn(
+                                            initialScale = 0.97f,
+                                            animationSpec = tween(SonderMotion.TabFadeInDurationMs),
+                                        )) togetherWith fadeOut(tween(SonderMotion.TabFadeOutDurationMs))
+                                    } using SizeTransform(clip = false)
+                                },
+                                label = "detailDestinationTransition",
+                            ) { dest ->
+                                when (dest) {
+                                    null -> Unit
+                                    NavDestination.Pair -> PairScreen(
+                                        onPaired = { newConfig ->
+                                            connectionState = DesktopConnectionReducer.onPairingSucceeded(
+                                                connectionState,
+                                                newConfig,
+                                            )
+                                            destination = NavDestination.Settings
+                                            previousRoot = NavDestination.Settings
+                                            scope.launch { pairingStore.save(newConfig) }
+                                        },
+                                        onBack = {
+                                            destination = NavDestination.Settings
+                                            previousRoot = NavDestination.Settings
+                                        },
+                                        isRepair = connectionState.isPaired,
+                                        initialHost = connectionState.config?.host.orEmpty(),
+                                        initialPort = connectionState.config?.port,
+                                    )
+                                    is NavDestination.Album -> {
+                                        val repo = repository
+                                        if (repo != null) {
+                                            AlbumDetailScreen(
+                                                albumId = dest.id,
+                                                repository = repo,
+                                                onBack = { destination = previousRoot },
+                                                onPlayTracks = playTracks,
+                                            )
+                                        } else {
+                                            unavailableDetailFallback()
                                         }
-                                    },
-                                    localRoots = localRoots,
-                                    localAlbumCount = localAlbumCount,
-                                    localTrackCount = localTrackCount,
-                                    scanProgress = scanProgress,
-                                    sourceMode = sourceMode,
-                                    onSourceModeChange = { mode ->
-                                        scope.launch { sourcePrefs.setSourceMode(mode) }
-                                    },
-                                    onAddLocalFolder = requestAddLocalFolder,
-                                    onScanMediaStore = requestScanMediaStore,
-                                    onRescanLocal = {
-                                        scope.launch { localScanner.scanAllRoots() }
-                                    },
-                                    onRemoveLocalRoot = { rootId ->
-                                        scope.launch { localScanner.removeRoot(rootId) }
-                                    },
-                                    onSelectAudioOutput = { playback.selectAudioOutput(it) },
-                                )
-                                NavDestination.Pair -> PairScreen(
-                                    onPaired = { newConfig ->
-                                        connectionState = DesktopConnectionReducer.onPairingSucceeded(
-                                            connectionState,
-                                            newConfig,
-                                        )
-                                        destination = NavDestination.Settings
-                                        previousRoot = NavDestination.Settings
-                                        scope.launch { pairingStore.save(newConfig) }
-                                    },
-                                    onBack = {
-                                        destination = NavDestination.Settings
-                                        previousRoot = NavDestination.Settings
-                                    },
-                                    isRepair = connectionState.isPaired,
-                                    initialHost = connectionState.config?.host.orEmpty(),
-                                    initialPort = connectionState.config?.port,
-                                )
-                                is NavDestination.Album -> {
-                                    val repo = repository
-                                    if (repo != null) {
-                                        AlbumDetailScreen(
-                                            albumId = dest.id,
-                                            repository = repo,
-                                            onBack = { destination = previousRoot },
-                                            onPlayTracks = playTracks,
-                                        )
-                                    } else {
-                                        unavailableDetailFallback()
                                     }
-                                }
-                                is NavDestination.Artist -> {
-                                    val repo = repository
-                                    if (repo != null) {
-                                        ArtistDetailScreen(
-                                            artistId = dest.id,
-                                            repository = repo,
-                                            onBack = { destination = previousRoot },
-                                            onOpenAlbum = { destination = NavDestination.Album(it) },
-                                            onPlayTracks = playTracks,
-                                        )
-                                    } else {
-                                        unavailableDetailFallback()
+                                    is NavDestination.Artist -> {
+                                        val repo = repository
+                                        if (repo != null) {
+                                            ArtistDetailScreen(
+                                                artistId = dest.id,
+                                                repository = repo,
+                                                onBack = { destination = previousRoot },
+                                                onOpenAlbum = { destination = NavDestination.Album(it) },
+                                                onPlayTracks = playTracks,
+                                            )
+                                        } else {
+                                            unavailableDetailFallback()
+                                        }
                                     }
-                                }
-                                is NavDestination.Playlist -> {
-                                    val repo = repository
-                                    if (repo != null) {
-                                        PlaylistDetailScreen(
-                                            playlistId = dest.id,
-                                            repository = repo,
-                                            onBack = { destination = previousRoot },
-                                            onPlayTracks = playTracks,
-                                        )
-                                    } else {
-                                        unavailableDetailFallback()
+                                    is NavDestination.Playlist -> {
+                                        val repo = repository
+                                        if (repo != null) {
+                                            PlaylistDetailScreen(
+                                                playlistId = dest.id,
+                                                repository = repo,
+                                                onBack = { destination = previousRoot },
+                                                onPlayTracks = playTracks,
+                                            )
+                                        } else {
+                                            unavailableDetailFallback()
+                                        }
                                     }
+                                    else -> Unit
                                 }
                             }
                         }
@@ -849,6 +916,47 @@ private fun SonderFloatingNavToolbar(
         FloatingNavItem(R.string.nav_settings, Icons.Default.Settings, isSettingsSelected, onSelectSettings),
     )
 
+    val spatialSizeSpec = remember(reducedMotion) {
+        if (reducedMotion) {
+            snap<IntSize>()
+        } else {
+            spring(
+                dampingRatio = SonderMotion.NavPillSpatialDamping,
+                stiffness = SonderMotion.NavPillSpatialStiffness,
+            )
+        }
+    }
+    val spatialDpSpec = remember(reducedMotion) {
+        if (reducedMotion) {
+            snap<Dp>()
+        } else {
+            spring<Dp>(
+                dampingRatio = SonderMotion.NavPillSpatialDamping,
+                stiffness = SonderMotion.NavPillSpatialStiffness,
+            )
+        }
+    }
+    val effectsAlphaSpec = remember(reducedMotion) {
+        if (reducedMotion) {
+            snap<Float>()
+        } else {
+            spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = SonderMotion.NavPillColorStiffness,
+            )
+        }
+    }
+    val effectsColorSpec = remember(reducedMotion) {
+        if (reducedMotion) {
+            snap<Color>()
+        } else {
+            spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = SonderMotion.NavPillColorStiffness,
+            )
+        }
+    }
+
     HorizontalFloatingToolbar(
         expanded = true,
         modifier = modifier.padding(horizontal = 16.dp),
@@ -861,20 +969,36 @@ private fun SonderFloatingNavToolbar(
     ) {
         items.forEach { item ->
             val label = stringResource(item.labelRes)
-            Surface(
-                selected = item.selected,
-                onClick = item.onClick,
-                shape = CircleShape,
-                color = if (item.selected) {
+            val containerColor by animateColorAsState(
+                targetValue = if (item.selected) {
                     MaterialTheme.colorScheme.primaryContainer
                 } else {
                     Color.Transparent
                 },
-                contentColor = if (item.selected) {
+                animationSpec = effectsColorSpec,
+                label = "navPillContainerColor",
+            )
+            val contentColor by animateColorAsState(
+                targetValue = if (item.selected) {
                     MaterialTheme.colorScheme.onPrimaryContainer
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
+                animationSpec = effectsColorSpec,
+                label = "navPillContentColor",
+            )
+            val horizontalPadding by animateDpAsState(
+                targetValue = if (item.selected) 16.dp else 12.dp,
+                animationSpec = spatialDpSpec,
+                label = "navPillHorizontalPadding",
+            )
+
+            Surface(
+                selected = item.selected,
+                onClick = item.onClick,
+                shape = CircleShape,
+                color = containerColor,
+                contentColor = contentColor,
                 modifier = Modifier
                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .semantics {
@@ -883,25 +1007,8 @@ private fun SonderFloatingNavToolbar(
                     },
             ) {
                 Row(
-                    modifier = Modifier
-                        .then(
-                            if (reducedMotion) {
-                                Modifier
-                            } else {
-                                Modifier.animateContentSize(
-                                    animationSpec = spring(
-                                        dampingRatio = SonderTokens.SpringDampingRatio,
-                                        stiffness = SonderTokens.SpringStiffness,
-                                    ),
-                                )
-                            },
-                        )
-                        .padding(
-                            horizontal = if (item.selected) 16.dp else 12.dp,
-                            vertical = 10.dp,
-                        ),
+                    modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(
                         imageVector = item.icon,
@@ -910,18 +1017,129 @@ private fun SonderFloatingNavToolbar(
                     )
                     AnimatedVisibility(
                         visible = item.selected,
-                        enter = if (reducedMotion) fadeIn(snap()) else fadeIn() + expandHorizontally(),
-                        exit = if (reducedMotion) fadeOut(snap()) else fadeOut() + shrinkHorizontally(),
+                        enter = fadeIn(effectsAlphaSpec) + expandHorizontally(
+                            animationSpec = spatialSizeSpec,
+                            expandFrom = Alignment.Start,
+                        ),
+                        exit = fadeOut(effectsAlphaSpec) + shrinkHorizontally(
+                            animationSpec = spatialSizeSpec,
+                            shrinkTowards = Alignment.Start,
+                        ),
                     ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Keeps visited root tabs alive in composition (preserving scroll position & loaded DTOs)
+ * while only measuring, placing, and GPU-animating the active and outgoing tabs.
+ */
+@Composable
+private fun RetainedRootTabs(
+    activeRoot: NavDestination?,
+    reducedMotion: Boolean,
+    contentFor: @Composable (NavDestination) -> Unit,
+) {
+    val visited = remember { mutableStateListOf<NavDestination>() }
+    if (activeRoot != null && activeRoot !in visited) {
+        visited.add(activeRoot)
+    }
+
+    var previousRoot by remember { mutableStateOf<NavDestination?>(null) }
+    var currentRoot by remember { mutableStateOf(activeRoot) }
+    var isAnimating by remember { mutableStateOf(false) }
+    val progress = remember { Animatable(1f) }
+    var slideDirection by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(activeRoot, reducedMotion) {
+        if (activeRoot != currentRoot) {
+            val prev = currentRoot
+            previousRoot = prev
+            slideDirection = tabSlideDirection(
+                fromOrdinal = prev?.rootTabOrdinal(),
+                toOrdinal = activeRoot?.rootTabOrdinal(),
+            )
+            currentRoot = activeRoot
+            if (reducedMotion || activeRoot == null || prev == null) {
+                isAnimating = false
+                progress.snapTo(1f)
+                previousRoot = null
+            } else {
+                isAnimating = true
+                progress.snapTo(0f)
+                progress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = SonderMotion.TabSpatialDamping,
+                        stiffness = SonderMotion.TabSpatialStiffness,
+                    ),
+                )
+                isAnimating = false
+                previousRoot = null
+            }
+        }
+    }
+
+    val slideDistancePx = with(LocalDensity.current) { SonderMotion.TabSlideDistanceDp.dp.toPx() }
+
+    Layout(
+        modifier = Modifier.fillMaxSize(),
+        content = {
+            visited.forEach { tab ->
+                key(tab) {
+                    val isCurrent = tab == currentRoot
+                    val isOutgoing = tab == previousRoot
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .layoutId(tab)
+                            .graphicsLayer {
+                                val p = progress.value
+                                if (isCurrent) {
+                                    alpha = if (previousRoot == null || reducedMotion) 1f else (p * 1.35f).coerceIn(0f, 1f)
+                                    translationX = if (slideDirection != 0 && !reducedMotion) {
+                                        slideDirection * slideDistancePx * (1f - p)
+                                    } else {
+                                        0f
+                                    }
+                                } else if (isOutgoing) {
+                                    alpha = (1f - p * 1.6f).coerceIn(0f, 1f)
+                                    translationX = if (slideDirection != 0 && !reducedMotion) {
+                                        -slideDirection * slideDistancePx * p
+                                    } else {
+                                        0f
+                                    }
+                                } else {
+                                    alpha = 0f
+                                    translationX = 0f
+                                }
+                            },
+                    ) {
+                        contentFor(tab)
+                    }
+                }
+            }
+        },
+    ) { measurables, constraints ->
+        val activeMeasurables = measurables.filter { m ->
+            val id = m.layoutId
+            id == currentRoot || (isAnimating && id == previousRoot)
+        }
+        val placeables = activeMeasurables.map { it.measure(constraints) }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            placeables.forEach { it.placeRelative(0, 0) }
         }
     }
 }

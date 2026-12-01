@@ -161,13 +161,16 @@ fun AmbientBackdrop(
         ) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 AgslFogLayer(
-                    deep = activeDeep,
-                    fog = activeFog,
-                    time = drift,
-                    bass = bassLevel,
+                    deepProvider = { activeDeep },
+                    fogProvider = { activeFog },
+                    timeProvider = { drift },
+                    bassProvider = { bassLevel },
                 )
             } else {
-                RadialFogFallback(deep = activeDeep, fog = activeFog)
+                RadialFogFallback(
+                    deepProvider = { activeDeep },
+                    fogProvider = { activeFog },
+                )
             }
 
             // Desktop `.fog-vignette` radial & bottom grounding scrim.
@@ -212,19 +215,22 @@ fun AmbientBackdrop(
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
 private fun AgslFogLayer(
-    deep: Color,
-    fog: Color,
-    time: Float,
-    bass: Float,
+    deepProvider: () -> Color,
+    fogProvider: () -> Color,
+    timeProvider: () -> Float,
+    bassProvider: () -> Float,
 ) {
     val shader = remember { runCatching { RuntimeShader(FOG_AGSL) }.getOrNull() }
     if (shader == null) {
-        RadialFogFallback(deep = deep, fog = fog)
+        RadialFogFallback(deepProvider = deepProvider, fogProvider = fogProvider)
         return
     }
+    val brush = remember(shader) { ShaderBrush(shader) }
     Canvas(modifier = Modifier.fillMaxSize()) {
-        shader.setFloatUniform("uTime", time)
-        shader.setFloatUniform("uBass", bass.coerceIn(0f, 1f))
+        val deep = deepProvider()
+        val fog = fogProvider()
+        shader.setFloatUniform("uTime", timeProvider())
+        shader.setFloatUniform("uBass", bassProvider().coerceIn(0f, 1f))
         shader.setFloatUniform("uDeep", deep.red, deep.green, deep.blue, 1f)
         shader.setFloatUniform("uFog", fog.red, fog.green, fog.blue, 1f)
         shader.setFloatUniform(
@@ -232,16 +238,18 @@ private fun AgslFogLayer(
             size.width.coerceAtLeast(1f),
             size.height.coerceAtLeast(1f),
         )
-        drawRect(brush = ShaderBrush(shader))
+        drawRect(brush = brush)
     }
 }
 
 @Composable
 private fun RadialFogFallback(
-    deep: Color,
-    fog: Color,
+    deepProvider: () -> Color,
+    fogProvider: () -> Color,
 ) {
     Canvas(modifier = Modifier.fillMaxSize()) {
+        val deep = deepProvider()
+        val fog = fogProvider()
         val w = size.width
         val h = size.height
         val radius = maxOf(w, h) * 0.80f
