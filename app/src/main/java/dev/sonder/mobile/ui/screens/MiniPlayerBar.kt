@@ -21,19 +21,18 @@ import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.sonder.mobile.R
 import dev.sonder.mobile.playback.PlaybackState
+import dev.sonder.mobile.ui.components.WavyLinearProgress
 import dev.sonder.mobile.ui.theme.SonderTokens
 
 /**
@@ -71,7 +70,7 @@ fun MiniPlayerBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                    .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -145,15 +144,13 @@ fun MiniPlayerBar(
                     )
                 }
             }
-            LinearProgressIndicator(
-                progress = { progress },
+            WavyLinearProgress(
+                progress = progress,
+                isPlaying = playback.isPlaying,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.5.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.outlineVariant,
-                strokeCap = StrokeCap.Butt,
-                drawStopIndicator = {},
+                    .padding(start = 18.dp, end = 18.dp, bottom = 6.dp)
+                    .height(8.dp),
             )
         }
     }

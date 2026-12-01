@@ -41,8 +41,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -253,21 +251,19 @@ fun NowPlayingSheet(
 
                 // SeekBar with tabular-numeral timestamps
                 Column {
-                    Slider(
-                        value = sliderFraction,
-                        onValueChange = {
-                            scrubbing = true
-                            scrubFraction = it
-                        },
-                        onValueChangeFinished = {
-                            backend.seekTo((scrubFraction * durationMs).toLong())
+                    WavySeekBar(
+                        fraction = sliderFraction,
+                        isPlaying = playback.isPlaying,
+                        onSeekFraction = { target ->
+                            backend.seekTo((target * durationMs).toLong())
                             scrubbing = false
                         },
-                        colors = SliderDefaults.colors(
-                            thumbColor = SonderTokens.Ink,
-                            activeTrackColor = SonderTokens.Ink,
-                            inactiveTrackColor = SonderTokens.Hairline,
-                        ),
+                        onScrubbingChange = { active, target ->
+                            scrubbing = active
+                            if (active) {
+                                scrubFraction = target
+                            }
+                        },
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
