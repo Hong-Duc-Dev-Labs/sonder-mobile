@@ -150,6 +150,9 @@
     <string name="settings_desktop_title">Sonder Desktop</string>
     <string name="settings_desktop_not_paired_body">Stream your lossless desktop library over pinned-TLS LAN HTTPS.</string>
     <string name="settings_desktop_unreachable">Unreachable on LAN</string>
+    <string name="settings_desktop_download_title">Download Sonder Desktop</string>
+    <string name="settings_desktop_download_subtitle">Get the Windows, macOS, or Linux app on GitHub Releases</string>
+    <string name="settings_open_url_error">No browser app found to open this link.</string>
     <string name="settings_action_pair_connect">Pair / Connect</string>
     <string name="settings_action_connect">Connect</string>
     <string name="settings_action_repair">Re-pair</string>
