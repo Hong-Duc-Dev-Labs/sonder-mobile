@@ -220,7 +220,7 @@ private fun appVersionName(context: Context): String {
             context.packageManager.getPackageInfo(context.packageName, 0)
         }
     }.getOrNull()
-    return pkgInfo?.versionName ?: "0.1.7"
+    return pkgInfo?.versionName ?: BuildConfig.VERSION_NAME
 }
 
 @OptIn(coil3.annotation.DelicateCoilApi::class)

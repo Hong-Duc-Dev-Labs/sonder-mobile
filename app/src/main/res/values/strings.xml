@@ -197,4 +197,22 @@
     <string name="usb_direct_body">Bypass Android OS mixer via USB Host UAC1/UAC2 isochronous output.</string>
     <string name="usb_direct_permission_needed">USB Host permission required for %1$s</string>
     <string name="usb_direct_grant_action">Grant USB Access</string>
+
+    <string name="settings_section_updates">App Version &amp; Updates</string>
+    <string name="settings_updates_check">Check for updates</string>
+    <string name="settings_updates_checking">Checking GitHub Releases…</string>
+    <string name="settings_updates_up_to_date">You are on the latest version.</string>
+    <string name="settings_updates_no_releases">No published releases yet on GitHub.</string>
+    <string name="settings_updates_available">Update available: %1$s</string>
+    <string name="settings_updates_download_install">Download &amp; Install</string>
+    <string name="settings_updates_downloading">Downloading update (%1$d%%)…</string>
+    <string name="settings_updates_install_ready">Update downloaded. Tap to install.</string>
+    <string name="settings_updates_install_now">Install Update</string>
+    <string name="settings_updates_permission_needed">Allow installing unknown apps to complete the update.</string>
+    <string name="settings_updates_allow_permission">Allow Install Permission</string>
+    <string name="settings_updates_open_github">Open on GitHub</string>
+    <string name="settings_updates_error_network">Could not reach GitHub. Check your internet connection.</string>
+    <string name="settings_updates_error_rate_limit">GitHub API rate limit reached. Try again later or open GitHub.</string>
+    <string name="settings_updates_error_generic">Unable to check for updates right now.</string>
+    <string name="settings_updates_download_failed">Download failed. Try again or open on GitHub.</string>
 </resources>
