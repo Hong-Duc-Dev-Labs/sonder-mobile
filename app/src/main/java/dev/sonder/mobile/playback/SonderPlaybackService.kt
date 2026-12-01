@@ -3,6 +3,7 @@ package dev.sonder.mobile.playback
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -18,7 +19,11 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import dev.sonder.mobile.data.TrackDto
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,7 +63,52 @@ object PlaybackClientHolder {
  * and lossless FLAC/WAV (and server-decoded ALAC/AIFF WAV) HTTP Range streaming.
  */
 class SonderPlaybackService : MediaSessionService() {
+    companion object {
+        const val ACTION_SELECT_AUDIO_OUTPUT = "dev.sonder.mobile.action.SELECT_AUDIO_OUTPUT"
+        const val EXTRA_DEVICE_ID = "device_id"
+    }
+
     private var mediaSession: MediaSession? = null
+    private var exoPlayer: ExoPlayer? = null
+    private val usbHelper by lazy { UsbBitPerfectHelper(this) }
+
+    private val sessionCallback = object : MediaSession.Callback {
+        @OptIn(UnstableApi::class)
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+            val base = super.onConnect(session, controller)
+            val sessionCommands = base.availableSessionCommands
+                .buildUpon()
+                .add(SessionCommand(ACTION_SELECT_AUDIO_OUTPUT, Bundle.EMPTY))
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(sessionCommands)
+                .setAvailablePlayerCommands(base.availablePlayerCommands)
+                .build()
+        }
+
+        @OptIn(UnstableApi::class)
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction == ACTION_SELECT_AUDIO_OUTPUT) {
+                val deviceId = if (args.containsKey(EXTRA_DEVICE_ID)) {
+                    args.getInt(EXTRA_DEVICE_ID)
+                } else {
+                    null
+                }
+                val deviceInfo = usbHelper.findAudioDeviceInfo(deviceId)
+                exoPlayer?.setPreferredAudioDevice(deviceInfo)
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+            return super.onCustomCommand(session, controller, customCommand, args)
+        }
+    }
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -79,7 +129,10 @@ class SonderPlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .build()
 
-        mediaSession = MediaSession.Builder(this, player).build()
+        exoPlayer = player
+        mediaSession = MediaSession.Builder(this, player)
+            .setCallback(sessionCallback)
+            .build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
@@ -90,6 +143,7 @@ class SonderPlaybackService : MediaSessionService() {
             player.release()
             release()
         }
+        exoPlayer = null
         mediaSession = null
         super.onDestroy()
     }
@@ -110,6 +164,10 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
     private var queueIsLocalSource: Boolean = false
 
     init {
+        refreshAudioOutputsAndSignalPath()
+        usbHelper.registerDeviceCallback {
+            refreshAudioOutputsAndSignalPath()
+        }
         scope.launch {
             val token = SessionToken(
                 context,
@@ -121,6 +179,7 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
 
             controller = ctrl
             ctrl.addListener(playerListener)
+            _state.value.selectedOutputId?.let { sendSelectOutputCommand(ctrl, it) }
             pendingPlayAction?.invoke()
             pendingPlayAction = null
             startPositionTicker()
@@ -146,8 +205,10 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
             val ctrl = controller ?: return
             val idx = ctrl.currentMediaItemIndex
             val track = _state.value.queue.getOrNull(idx)
+            val selectedId = _state.value.selectedOutputId
+            val snapshot = usbHelper.discoverOutputs(selectedId)
             val usbStatus = track?.let {
-                usbHelper.negotiateForTrack(it.sampleRate, it.bitDepth)
+                usbHelper.negotiateForTrack(it.sampleRate, it.bitDepth, selectedId)
             } ?: UsbOutputStatus()
             _state.update {
                 it.copy(
@@ -156,6 +217,8 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
                     durationMs = track?.durationMs ?: ctrl.duration.coerceAtLeast(0L),
                     errorMessage = null,
                     signalPath = computeSignalPath(track, usbStatus, isLocalSource = queueIsLocalSource),
+                    availableOutputs = snapshot.outputs,
+                    activeOutput = snapshot.activeOutput,
                 )
             }
         }
@@ -212,7 +275,9 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
             return
         }
 
-        val usbStatus = usbHelper.negotiateForTrack(selected.sampleRate, selected.bitDepth)
+        val selectedId = _state.value.selectedOutputId
+        val snapshot = usbHelper.discoverOutputs(selectedId)
+        val usbStatus = usbHelper.negotiateForTrack(selected.sampleRate, selected.bitDepth, selectedId)
         _state.update {
             it.copy(
                 queue = tracks,
@@ -221,6 +286,8 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
                 durationMs = selected.durationMs,
                 errorMessage = null,
                 signalPath = computeSignalPath(selected, usbStatus, isLocalSource = queueIsLocalSource),
+                availableOutputs = snapshot.outputs,
+                activeOutput = snapshot.activeOutput,
             )
         }
 
@@ -307,7 +374,9 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
         controller?.seekToDefaultPosition(index)
         controller?.play()
         val track = q[index]
-        val usb = usbHelper.negotiateForTrack(track.sampleRate, track.bitDepth)
+        val selectedId = _state.value.selectedOutputId
+        val snapshot = usbHelper.discoverOutputs(selectedId)
+        val usb = usbHelper.negotiateForTrack(track.sampleRate, track.bitDepth, selectedId)
         _state.update {
             it.copy(
                 currentIndex = index,
@@ -315,6 +384,8 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
                 durationMs = track.durationMs,
                 errorMessage = null,
                 signalPath = computeSignalPath(track, usb, isLocalSource = queueIsLocalSource),
+                availableOutputs = snapshot.outputs,
+                activeOutput = snapshot.activeOutput,
             )
         }
     }
@@ -349,6 +420,54 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
         _state.update { it.copy(queue = mutable, currentIndex = newIndex) }
     }
 
+    override fun selectAudioOutput(deviceId: Int?) {
+        _state.update { it.copy(selectedOutputId = deviceId) }
+        controller?.let { sendSelectOutputCommand(it, deviceId) }
+        refreshAudioOutputsAndSignalPath()
+    }
+
+    private fun sendSelectOutputCommand(ctrl: MediaController, deviceId: Int?) {
+        val args = Bundle().apply {
+            if (deviceId != null) {
+                putInt(SonderPlaybackService.EXTRA_DEVICE_ID, deviceId)
+            }
+        }
+        ctrl.sendCustomCommand(
+            SessionCommand(SonderPlaybackService.ACTION_SELECT_AUDIO_OUTPUT, Bundle.EMPTY),
+            args,
+        )
+    }
+
+    private fun refreshAudioOutputsAndSignalPath() {
+        val currentState = _state.value
+        val currentSelected = currentState.selectedOutputId
+        var snapshot = usbHelper.discoverOutputs(currentSelected)
+        val effectiveSelected = if (currentSelected != null && snapshot.outputs.none { it.id == currentSelected }) {
+            controller?.let { sendSelectOutputCommand(it, null) }
+            snapshot = usbHelper.discoverOutputs(null)
+            null
+        } else {
+            currentSelected
+        }
+
+        val track = currentState.currentTrack
+        val updatedSignalPath = if (track != null && !track.isDsd) {
+            val usbStatus = usbHelper.negotiateForTrack(track.sampleRate, track.bitDepth, effectiveSelected)
+            computeSignalPath(track, usbStatus)
+        } else {
+            currentState.signalPath
+        }
+
+        _state.update {
+            it.copy(
+                availableOutputs = snapshot.outputs,
+                selectedOutputId = effectiveSelected,
+                activeOutput = snapshot.activeOutput,
+                signalPath = updatedSignalPath,
+            )
+        }
+    }
+
     override fun stop() {
         controller?.stop()
         controller?.clearMediaItems()
@@ -367,6 +486,7 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
     }
 
     override fun release() {
+        usbHelper.unregisterDeviceCallback()
         positionJob?.cancel()
         controller?.removeListener(playerListener)
         controller?.release()

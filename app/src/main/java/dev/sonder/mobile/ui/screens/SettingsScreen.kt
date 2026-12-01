@@ -67,6 +67,8 @@ import dev.sonder.mobile.data.DesktopReachability
 import dev.sonder.mobile.data.local.LibrarySourceMode
 import dev.sonder.mobile.data.local.LocalRootEntity
 import dev.sonder.mobile.data.local.ScanProgressState
+import dev.sonder.mobile.playback.PlaybackState
+import dev.sonder.mobile.ui.components.AudioOutputSwitcherList
 import dev.sonder.mobile.ui.components.SonderGroupedListContainer
 import dev.sonder.mobile.ui.components.SonderLoadingIndicator
 import dev.sonder.mobile.ui.theme.SonderFiguresStyle
@@ -75,11 +77,13 @@ import dev.sonder.mobile.ui.theme.SonderFiguresStyle
 @Composable
 fun SettingsScreen(
     connectionState: DesktopConnectionState,
+    playbackState: PlaybackState = PlaybackState(),
     appVersion: String,
     onOpenPairing: () -> Unit,
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
     onForgetServer: () -> Unit,
+    onSelectAudioOutput: (Int?) -> Unit = {},
     modifier: Modifier = Modifier,
     localRoots: List<LocalRootEntity> = emptyList(),
     localAlbumCount: Int = 0,
@@ -365,6 +369,30 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                    }
+                }
+
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val usbDac = playbackState.availableOutputs.firstOrNull { it.isUsbDac }
+                        Text(
+                            text = stringResource(R.string.audio_output_section_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (usbDac != null) {
+                            Text(
+                                text = stringResource(R.string.audio_output_usb_detected, usbDac.name),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                            )
+                        }
+                        AudioOutputSwitcherList(
+                            availableOutputs = playbackState.availableOutputs,
+                            selectedOutputId = playbackState.selectedOutputId,
+                            activeOutput = playbackState.activeOutput,
+                            onSelectOutput = onSelectAudioOutput,
+                        )
                     }
                 }
 

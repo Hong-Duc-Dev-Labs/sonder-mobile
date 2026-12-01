@@ -168,7 +168,6 @@
     <string name="forget_dialog_title">Forget %1$s?</string>
     <string name="forget_dialog_body">Playback will stop and saved pairing credentials will be removed from this device.</string>
     <string name="forgotten_snackbar">Removed %1$s</string>
-
     <string name="status_local_library">Local Library</string>
     <string name="action_add_local_folder">Add Local Folder</string>
     <string name="settings_section_local">Local Music Library</string>
@@ -187,4 +186,11 @@
     <string name="source_mode_local">Local</string>
     <string name="source_mode_desktop">Desktop</string>
     <string name="local_scan_permission_denied">Audio storage permission is needed to scan MediaStore.</string>
+
+    <string name="audio_output_section_title">Audio Output</string>
+    <string name="audio_output_system_default">System Default</string>
+    <string name="audio_output_system_default_active">Auto · %1$s</string>
+    <string name="audio_output_system_default_idle">Follow Android media routing</string>
+    <string name="audio_output_usb_detected">USB DAC detected: %1$s</string>
+    <string name="audio_output_no_devices">No audio output devices detected</string>
 </resources>

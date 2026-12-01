@@ -634,6 +634,7 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                                 )
                                 NavDestination.Settings -> SettingsScreen(
                                     connectionState = connectionState,
+                                    playbackState = playbackState,
                                     appVersion = appVersion,
                                     onOpenPairing = { destination = NavDestination.Pair },
                                     onConnect = {
@@ -676,6 +677,7 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                                     onRemoveLocalRoot = { rootId ->
                                         scope.launch { localScanner.removeRoot(rootId) }
                                     },
+                                    onSelectAudioOutput = { playback.selectAudioOutput(it) },
                                 )
                                 NavDestination.Pair -> PairScreen(
                                     onPaired = { newConfig ->
