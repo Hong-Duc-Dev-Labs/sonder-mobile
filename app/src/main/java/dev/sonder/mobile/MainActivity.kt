@@ -10,26 +10,33 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Home
@@ -37,13 +44,12 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FloatingToolbarDefaults
+import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -60,6 +66,7 @@ import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -72,8 +79,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
@@ -89,9 +101,12 @@ import dev.sonder.mobile.data.SonderApiClient
 import dev.sonder.mobile.data.TrackDto
 import dev.sonder.mobile.playback.Media3PlaybackBackend
 import dev.sonder.mobile.playback.PlaybackClientHolder
+import dev.sonder.mobile.playback.PlaybackState
 import dev.sonder.mobile.ui.components.AmbientBackdrop
 import dev.sonder.mobile.ui.components.DesktopUnavailableEmptyState
+import dev.sonder.mobile.ui.components.LocalSonderBottomContentPadding
 import dev.sonder.mobile.ui.components.NowPlayingSheet
+import dev.sonder.mobile.ui.components.computeBottomContentPadding
 import dev.sonder.mobile.ui.screens.AlbumDetailScreen
 import dev.sonder.mobile.ui.screens.ArtistDetailScreen
 import dev.sonder.mobile.ui.screens.HomeScreen
@@ -296,110 +311,42 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                 isPlaying = playbackState.isPlaying,
             )
 
-            Scaffold(
-                containerColor = Color.Transparent,
-                contentWindowInsets = WindowInsets.safeDrawing,
-                snackbarHost = {
-                    SnackbarHost(hostState = snackbarHostState) { data ->
-                        Snackbar(
-                            snackbarData = data,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            actionColor = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                },
-                bottomBar = {
-                    if (!useNavigationRail) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            MiniPlayerBar(
-                                playback = playbackState,
-                                artUrl = repository?.artUrl(playbackState.currentTrack?.artHash),
-                                onTogglePlay = { playback.togglePlayPause() },
-                                onNext = { playback.next() },
-                                onOpenNowPlaying = {
-                                    if (repository != null && playbackState.currentTrack != null) {
-                                        nowPlayingOpen = true
-                                    }
-                                },
+            val showCompactFloatingChrome = !useNavigationRail && destination != NavDestination.Pair
+            val hasMiniPlayer = playbackState.currentTrack != null
+            val bottomContentPadding = computeBottomContentPadding(
+                useNavigationRail = useNavigationRail,
+                showFloatingToolbar = showCompactFloatingChrome,
+                hasMiniPlayer = hasMiniPlayer,
+            )
+
+            CompositionLocalProvider(LocalSonderBottomContentPadding provides bottomContentPadding) {
+                Scaffold(
+                    containerColor = Color.Transparent,
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    snackbarHost = {
+                        SnackbarHost(
+                            hostState = snackbarHostState,
+                            modifier = if (showCompactFloatingChrome) {
+                                Modifier.padding(bottom = if (hasMiniPlayer) 168.dp else 92.dp)
+                            } else {
+                                Modifier
+                            },
+                        ) { data ->
+                            Snackbar(
+                                snackbarData = data,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                actionColor = MaterialTheme.colorScheme.primary,
                             )
-                            HorizontalDivider(
-                                thickness = 0.5.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                            )
-                            NavigationBar(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.90f),
-                                tonalElevation = 0.dp,
-                            ) {
-                                val itemColors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
-                                )
-                                NavigationBarItem(
-                                    selected = isHomeSelected,
-                                    onClick = selectHome,
-                                    icon = {
-                                        Icon(
-                                            Icons.Default.Home,
-                                            contentDescription = stringResource(R.string.nav_home),
-                                        )
-                                    },
-                                    label = { Text(stringResource(R.string.nav_home)) },
-                                    alwaysShowLabel = true,
-                                    colors = itemColors,
-                                )
-                                NavigationBarItem(
-                                    selected = isLibrarySelected,
-                                    onClick = selectLibrary,
-                                    icon = {
-                                        Icon(
-                                            Icons.Default.LibraryMusic,
-                                            contentDescription = stringResource(R.string.nav_library),
-                                        )
-                                    },
-                                    label = { Text(stringResource(R.string.nav_library)) },
-                                    alwaysShowLabel = true,
-                                    colors = itemColors,
-                                )
-                                NavigationBarItem(
-                                    selected = isSearchSelected,
-                                    onClick = selectSearch,
-                                    icon = {
-                                        Icon(
-                                            Icons.Default.Search,
-                                            contentDescription = stringResource(R.string.nav_search),
-                                        )
-                                    },
-                                    label = { Text(stringResource(R.string.nav_search)) },
-                                    alwaysShowLabel = true,
-                                    colors = itemColors,
-                                )
-                                NavigationBarItem(
-                                    selected = isSettingsSelected,
-                                    onClick = selectSettings,
-                                    icon = {
-                                        Icon(
-                                            Icons.Default.Settings,
-                                            contentDescription = stringResource(R.string.nav_settings),
-                                        )
-                                    },
-                                    label = { Text(stringResource(R.string.nav_settings)) },
-                                    alwaysShowLabel = true,
-                                    colors = itemColors,
-                                )
-                            }
                         }
-                    }
-                },
-            ) { innerPadding ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                ) {
+                    },
+                ) { innerPadding ->
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding),
+                        ) {
                     if (useNavigationRail) {
                         NavigationRail(
                             containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f),
@@ -646,7 +593,35 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                         }
                     }
                 }
+
+                if (showCompactFloatingChrome) {
+                    CompactFloatingBottomChrome(
+                        isHomeSelected = isHomeSelected,
+                        isLibrarySelected = isLibrarySelected,
+                        isSearchSelected = isSearchSelected,
+                        isSettingsSelected = isSettingsSelected,
+                        onSelectHome = selectHome,
+                        onSelectLibrary = selectLibrary,
+                        onSelectSearch = selectSearch,
+                        onSelectSettings = selectSettings,
+                        playbackState = playbackState,
+                        artUrl = repository?.artUrl(playbackState.currentTrack?.artHash),
+                        onTogglePlay = { playback.togglePlayPause() },
+                        onNext = { playback.next() },
+                        onOpenNowPlaying = {
+                            if (repository != null && playbackState.currentTrack != null) {
+                                nowPlayingOpen = true
+                            }
+                        },
+                        reducedMotion = reduced,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding(),
+                    )
+                }
             }
+        }
+    }
 
             // DiscFlight-inspired spring transition (zeta = 0.58, omega = 10 rad/s) into NowPlayingSheet.
             val slideSpec = if (reduced) {
@@ -672,6 +647,164 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                         backend = playback,
                         onDismiss = { nowPlayingOpen = false },
                     )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun CompactFloatingBottomChrome(
+    isHomeSelected: Boolean,
+    isLibrarySelected: Boolean,
+    isSearchSelected: Boolean,
+    isSettingsSelected: Boolean,
+    onSelectHome: () -> Unit,
+    onSelectLibrary: () -> Unit,
+    onSelectSearch: () -> Unit,
+    onSelectSettings: () -> Unit,
+    playbackState: PlaybackState,
+    artUrl: String?,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onOpenNowPlaying: () -> Unit,
+    reducedMotion: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = FloatingToolbarDefaults.ScreenOffset),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (playbackState.currentTrack != null) {
+            MiniPlayerBar(
+                playback = playbackState,
+                artUrl = artUrl,
+                onTogglePlay = onTogglePlay,
+                onNext = onNext,
+                onOpenNowPlaying = onOpenNowPlaying,
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .widthIn(max = 480.dp),
+            )
+        }
+
+        SonderFloatingNavToolbar(
+            isHomeSelected = isHomeSelected,
+            isLibrarySelected = isLibrarySelected,
+            isSearchSelected = isSearchSelected,
+            isSettingsSelected = isSettingsSelected,
+            onSelectHome = onSelectHome,
+            onSelectLibrary = onSelectLibrary,
+            onSelectSearch = onSelectSearch,
+            onSelectSettings = onSelectSettings,
+            reducedMotion = reducedMotion,
+        )
+    }
+}
+
+private data class FloatingNavItem(
+    val labelRes: Int,
+    val icon: ImageVector,
+    val selected: Boolean,
+    val onClick: () -> Unit,
+)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SonderFloatingNavToolbar(
+    isHomeSelected: Boolean,
+    isLibrarySelected: Boolean,
+    isSearchSelected: Boolean,
+    isSettingsSelected: Boolean,
+    onSelectHome: () -> Unit,
+    onSelectLibrary: () -> Unit,
+    onSelectSearch: () -> Unit,
+    onSelectSettings: () -> Unit,
+    reducedMotion: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val items = listOf(
+        FloatingNavItem(R.string.nav_home, Icons.Default.Home, isHomeSelected, onSelectHome),
+        FloatingNavItem(R.string.nav_library, Icons.Default.LibraryMusic, isLibrarySelected, onSelectLibrary),
+        FloatingNavItem(R.string.nav_search, Icons.Default.Search, isSearchSelected, onSelectSearch),
+        FloatingNavItem(R.string.nav_settings, Icons.Default.Settings, isSettingsSelected, onSelectSettings),
+    )
+
+    HorizontalFloatingToolbar(
+        expanded = true,
+        modifier = modifier.padding(horizontal = 16.dp),
+        colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
+            toolbarContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+            toolbarContentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        shape = FloatingToolbarDefaults.ContainerShape,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+    ) {
+        items.forEach { item ->
+            val label = stringResource(item.labelRes)
+            Surface(
+                selected = item.selected,
+                onClick = item.onClick,
+                shape = CircleShape,
+                color = if (item.selected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    Color.Transparent
+                },
+                contentColor = if (item.selected) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .semantics {
+                        contentDescription = label
+                        role = Role.Tab
+                    },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .then(
+                            if (reducedMotion) {
+                                Modifier
+                            } else {
+                                Modifier.animateContentSize(
+                                    animationSpec = spring(
+                                        dampingRatio = SonderTokens.SpringDampingRatio,
+                                        stiffness = SonderTokens.SpringStiffness,
+                                    ),
+                                )
+                            },
+                        )
+                        .padding(
+                            horizontal = if (item.selected) 16.dp else 12.dp,
+                            vertical = 10.dp,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = item.icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    AnimatedVisibility(
+                        visible = item.selected,
+                        enter = if (reducedMotion) fadeIn(snap()) else fadeIn() + expandHorizontally(),
+                        exit = if (reducedMotion) fadeOut(snap()) else fadeOut() + shrinkHorizontally(),
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
         }

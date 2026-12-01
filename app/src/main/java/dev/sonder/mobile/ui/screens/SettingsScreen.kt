@@ -56,6 +56,7 @@ import dev.sonder.mobile.R
 import dev.sonder.mobile.data.DesktopConnectionReducer
 import dev.sonder.mobile.data.DesktopConnectionState
 import dev.sonder.mobile.data.DesktopReachability
+import dev.sonder.mobile.ui.components.LocalSonderBottomContentPadding
 import dev.sonder.mobile.ui.components.SonderGroupedListContainer
 import dev.sonder.mobile.ui.theme.SonderFiguresStyle
 
@@ -132,7 +133,7 @@ fun SettingsScreen(
                 modifier = Modifier
                     .widthIn(max = 840.dp)
                     .fillMaxSize(),
-                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 120.dp),
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = LocalSonderBottomContentPadding.current),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 item {

@@ -85,6 +85,7 @@ import dev.sonder.mobile.data.PlaylistDetailDto
 import dev.sonder.mobile.data.PlaylistDto
 import dev.sonder.mobile.data.TrackDto
 import dev.sonder.mobile.ui.components.DesktopUnavailableEmptyState
+import dev.sonder.mobile.ui.components.LocalSonderBottomContentPadding
 import dev.sonder.mobile.ui.components.SonderEmptyState
 import dev.sonder.mobile.ui.components.SonderErrorState
 import dev.sonder.mobile.ui.components.SonderGroupedListContainer
@@ -329,7 +330,7 @@ private fun PaginatedAlbumsGrid(
             )
             else -> LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 156.dp),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = LocalSonderBottomContentPadding.current),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxSize(),
@@ -478,7 +479,7 @@ private fun PaginatedSongsList(
             )
             else -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(
-                    contentPadding = PaddingValues(top = 6.dp, bottom = 120.dp),
+                    contentPadding = PaddingValues(top = 6.dp, bottom = LocalSonderBottomContentPadding.current),
                     modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
                 ) {
                     itemsIndexed(tracks, key = { _, t -> t.id }) { idx, track ->
@@ -562,7 +563,7 @@ private fun ArtistsList(
             )
             else -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(
-                    contentPadding = PaddingValues(top = 6.dp, bottom = 120.dp),
+                    contentPadding = PaddingValues(top = 6.dp, bottom = LocalSonderBottomContentPadding.current),
                     modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
                 ) {
                     itemsIndexed(artists, key = { _, a -> a.id }) { idx, artist ->
@@ -660,7 +661,7 @@ private fun PlaylistsList(
             )
             else -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(
-                    contentPadding = PaddingValues(top = 6.dp, bottom = 120.dp),
+                    contentPadding = PaddingValues(top = 6.dp, bottom = LocalSonderBottomContentPadding.current),
                     modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
                 ) {
                     itemsIndexed(playlists, key = { _, pl -> pl.id }) { idx, pl ->
@@ -759,7 +760,7 @@ private fun FavoritesList(
             )
             else -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(
-                    contentPadding = PaddingValues(top = 6.dp, bottom = 120.dp),
+                    contentPadding = PaddingValues(top = 6.dp, bottom = LocalSonderBottomContentPadding.current),
                     modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
                 ) {
                     itemsIndexed(tracks, key = { _, t -> t.id }) { idx, track ->
@@ -903,7 +904,7 @@ fun AlbumDetailScreen(
                             }
                             LazyColumn(
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
-                                contentPadding = PaddingValues(top = 8.dp, bottom = 120.dp),
+                                contentPadding = PaddingValues(top = 8.dp, bottom = LocalSonderBottomContentPadding.current),
                             ) {
                                 itemsIndexed(d.tracks, key = { _, t -> t.id }) { idx, track ->
                                     TrackListRow(
@@ -923,7 +924,7 @@ fun AlbumDetailScreen(
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(top = 8.dp, bottom = 120.dp),
+                            contentPadding = PaddingValues(top = 8.dp, bottom = LocalSonderBottomContentPadding.current),
                         ) {
                             item {
                                 Column(
@@ -1035,7 +1036,7 @@ fun ArtistDetailScreen(
                 )
                 d != null -> LazyColumn(
                     modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 120.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = LocalSonderBottomContentPadding.current),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     item {
@@ -1195,7 +1196,7 @@ fun PlaylistDetailScreen(
                     } else {
                         LazyColumn(
                             modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
-                            contentPadding = PaddingValues(top = 8.dp, bottom = 120.dp),
+                            contentPadding = PaddingValues(top = 8.dp, bottom = LocalSonderBottomContentPadding.current),
                         ) {
                             item {
                                 Row(
@@ -1418,7 +1419,7 @@ fun SearchScreen(
                         description = stringResource(R.string.search_empty_body, trimmed),
                     )
                     else -> LazyColumn(
-                        contentPadding = PaddingValues(top = 6.dp, bottom = 120.dp),
+                        contentPadding = PaddingValues(top = 6.dp, bottom = LocalSonderBottomContentPadding.current),
                         modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
                     ) {
                         itemsIndexed(results, key = { _, t -> t.id }) { idx, track ->
