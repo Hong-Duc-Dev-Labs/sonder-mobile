@@ -2,10 +2,20 @@ package dev.sonder.mobile.ui.components
 
 import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AmbientBackdropTest {
+    @Test
+    fun nebulaAgslHasNoUnsupportedHalfFloatSuffix() {
+        val halfFloatSuffix = Regex("""\b\d+(?:\.\d+)?h\b""")
+        assertFalse(
+            "AGSL does not accept 'h' float suffixes",
+            halfFloatSuffix.containsMatchIn(NEBULA_AGSL),
+        )
+    }
+
     @Test
     fun parsesRrggbbHexColorsAndFallsBackSafely() {
         assertEquals(Color(0xFF1A2B3C), parseHexColor("#1a2b3c"))

@@ -91,7 +91,11 @@ private fun AgslNebulaLayer(
     c2: Color,
     phase: Float,
 ) {
-    val shader = remember { RuntimeShader(NEBULA_AGSL) }
+    val shader = remember { runCatching { RuntimeShader(NEBULA_AGSL) }.getOrNull() }
+    if (shader == null) {
+        RadialNebulaFallback(c0 = c0, c1 = c1, c2 = c2)
+        return
+    }
     Canvas(modifier = Modifier.fillMaxSize()) {
         shader.setFloatUniform("uSize", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
         shader.setFloatUniform("uPhase", phase)
@@ -151,7 +155,7 @@ internal fun parseHexColor(hex: String): Color? {
     return Color((0xFF000000L or rgb).toInt())
 }
 
-private const val NEBULA_AGSL = """
+internal const val NEBULA_AGSL = """
 uniform float2 uSize;
 uniform float uPhase;
 uniform float3 uColor0;
@@ -169,6 +173,6 @@ half4 main(float2 fragCoord) {
     float w2 = exp(-dot(uv - p2, uv - p2) * 4.2) * 0.26;
 
     float3 col = uColor0 * w0 + uColor1 * w1 + uColor2 * w2;
-    return half4(half3(col), 1.0h);
+    return half4(half3(col), 1.0);
 }
 """
