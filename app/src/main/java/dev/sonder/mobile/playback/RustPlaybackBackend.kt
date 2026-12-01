@@ -39,6 +39,8 @@ import uniffi.sonder_mobile_core.TrackReplayGain
 import uniffi.sonder_mobile_core.UsbDirectAudioSink
 import uniffi.sonder_mobile_core.UsbDirectPlayer
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 
@@ -576,6 +578,12 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
             registerNoisyReceiver()
             if (!pausedByUser) {
                 audioTrack.play()
+                if (audioTrack.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                    Log.w(
+                        TAG,
+                        "AudioTrack.play() did not enter PLAYSTATE_PLAYING for ${track.title} (state=${audioTrack.state}, playState=${audioTrack.playState}, encoding=${audioTrack.audioFormat})",
+                    )
+                }
             }
 
             val dacInfo = usbDirectController.findAudioDac()
@@ -601,6 +609,7 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                 )
             }
 
+            var totalBytesWritten = 0L
             var lastPositionUpdate = 0L
             while (isCurrentGeneration(generation)) {
                 if (pausedByUser) {
@@ -617,23 +626,23 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                     if (streamHandle?.error != null) {
                         throw streamHandle.error!!
                     }
+                    if (!shouldAdvanceAfterEof(totalBytesWritten)) {
+                        throw IllegalStateException(
+                            "Decoder reached EOF with 0 PCM bytes written for ${track.title} (${track.format})",
+                        )
+                    }
                     // End of stream: drain & advance
                     runCatching { audioTrack.stop() }
                     advanceAfterCompletion(trackIndex)
                     return
                 }
 
-                var offset = 0
-                while (offset < bytes.size && isCurrentGeneration(generation) && !pausedByUser) {
-                    val written = audioTrack.write(
-                        bytes,
-                        offset,
-                        bytes.size - offset,
-                        AudioTrack.WRITE_BLOCKING,
-                    )
-                    if (written < 0) break
-                    offset += written
-                }
+                totalBytesWritten += writePcmChunkToAudioTrack(
+                    audioTrack = audioTrack,
+                    bytes = bytes,
+                    generation = generation,
+                    trackTitle = track.title,
+                )
 
                 val now = System.currentTimeMillis()
                 if (now - lastPositionUpdate >= 200L) {
@@ -742,6 +751,59 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
         return true
     }
 
+    private suspend fun writePcmChunkToAudioTrack(
+        audioTrack: AudioTrack,
+        bytes: ByteArray,
+        generation: Long,
+        trackTitle: String,
+    ): Int {
+        if (audioTrack.audioFormat == AudioFormat.ENCODING_PCM_FLOAT) {
+            // AudioTrack.write(byte[], ...) rejects ENCODING_PCM_FLOAT with ERROR_INVALID_OPERATION (-3).
+            val floats = pcmBytesToFloatArray(bytes)
+            var floatOffset = 0
+            while (floatOffset < floats.size && isCurrentGeneration(generation) && !pausedByUser) {
+                val written = audioTrack.write(
+                    floats,
+                    floatOffset,
+                    floats.size - floatOffset,
+                    AudioTrack.WRITE_BLOCKING,
+                )
+                if (written < 0) {
+                    throw IllegalStateException(
+                        "AudioTrack.write(float[]) failed with code $written for $trackTitle",
+                    )
+                }
+                if (written == 0) {
+                    delay(10L)
+                    continue
+                }
+                floatOffset += written
+            }
+            return floatOffset * 4
+        }
+
+        var offset = 0
+        while (offset < bytes.size && isCurrentGeneration(generation) && !pausedByUser) {
+            val written = audioTrack.write(
+                bytes,
+                offset,
+                bytes.size - offset,
+                AudioTrack.WRITE_BLOCKING,
+            )
+            if (written < 0) {
+                throw IllegalStateException(
+                    "AudioTrack.write(byte[]) failed with code $written for $trackTitle (encoding=${audioTrack.audioFormat})",
+                )
+            }
+            if (written == 0) {
+                delay(10L)
+                continue
+            }
+            offset += written
+        }
+        return offset
+    }
+
     private fun openDecoderFromFile(file: File, extHint: String): RustAudioDecoder? =
         RustCoreBridge.openDecoderPath(file.absolutePath, extHint)
 
@@ -755,7 +817,12 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
             runCatching {
                 context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
                     RustCoreBridge.openDecoderFd(pfd.fd, extHint)
+                } ?: run {
+                    Log.e(TAG, "openFileDescriptor returned null for $uri")
+                    null
                 }
+            }.onFailure { err ->
+                Log.e(TAG, "openDecoder failed for $uri (ext=$extHint): ${err.message}", err)
             }.getOrNull()
         }
     }
@@ -1296,3 +1363,16 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
         private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
     }
 }
+
+internal fun pcmBytesToFloatArray(bytes: ByteArray): FloatArray {
+    val floatCount = bytes.size / 4
+    if (floatCount == 0) return FloatArray(0)
+    val floats = FloatArray(floatCount)
+    ByteBuffer.wrap(bytes, 0, floatCount * 4)
+        .order(ByteOrder.LITTLE_ENDIAN)
+        .asFloatBuffer()
+        .get(floats)
+    return floats
+}
+
+internal fun shouldAdvanceAfterEof(totalBytesWritten: Long): Boolean = totalBytesWritten > 0L
