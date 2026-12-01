@@ -748,6 +748,12 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -763,7 +769,11 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 // when the library is loaded.
 internal interface IntegrityCheckingUniffiLib : Library {
     // Integrity check functions only
-    fun uniffi_sonder_mobile_core_checksum_func_probe_audio_fd(
+    fun uniffi_sonder_mobile_core_checksum_func_export_equalizer_apo(
+): Short
+fun uniffi_sonder_mobile_core_checksum_func_parse_equalizer_apo(
+): Short
+fun uniffi_sonder_mobile_core_checksum_func_probe_audio_fd(
 ): Short
 fun uniffi_sonder_mobile_core_checksum_func_probe_audio_path(
 ): Short
@@ -776,6 +786,8 @@ fun uniffi_sonder_mobile_core_checksum_method_rustaudiodecoder_position_ms(
 fun uniffi_sonder_mobile_core_checksum_method_rustaudiodecoder_read_pcm_bytes(
 ): Short
 fun uniffi_sonder_mobile_core_checksum_method_rustaudiodecoder_seek_ms(
+): Short
+fun uniffi_sonder_mobile_core_checksum_method_rustaudiodecoder_set_dsp_config(
 ): Short
 fun uniffi_sonder_mobile_core_checksum_method_usbdirectaudiosink_close_sink(
 ): Short
@@ -860,6 +872,8 @@ fun uniffi_sonder_mobile_core_fn_method_rustaudiodecoder_read_pcm_bytes(`ptr`: P
 ): RustBuffer.ByValue
 fun uniffi_sonder_mobile_core_fn_method_rustaudiodecoder_seek_ms(`ptr`: Pointer,`positionMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+fun uniffi_sonder_mobile_core_fn_method_rustaudiodecoder_set_dsp_config(`ptr`: Pointer,`config`: RustBuffer.ByValue,`trackRg`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 fun uniffi_sonder_mobile_core_fn_clone_usbdirectaudiosink(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
 ): Pointer
 fun uniffi_sonder_mobile_core_fn_free_usbdirectaudiosink(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
@@ -876,6 +890,10 @@ fun uniffi_sonder_mobile_core_fn_method_usbdirectaudiosink_set_paused(`ptr`: Poi
 ): Unit
 fun uniffi_sonder_mobile_core_fn_method_usbdirectaudiosink_write_pcm(`ptr`: Pointer,`data`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+fun uniffi_sonder_mobile_core_fn_func_export_equalizer_apo(`preampDb`: Double,`bands`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_sonder_mobile_core_fn_func_parse_equalizer_apo(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_sonder_mobile_core_fn_func_probe_audio_fd(`fd`: Int,`extHint`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_sonder_mobile_core_fn_func_probe_audio_path(`path`: RustBuffer.ByValue,`extHint`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1006,6 +1024,12 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
+    if (lib.uniffi_sonder_mobile_core_checksum_func_export_equalizer_apo() != 6721.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sonder_mobile_core_checksum_func_parse_equalizer_apo() != 5345.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_sonder_mobile_core_checksum_func_probe_audio_fd() != 28814.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1025,6 +1049,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_sonder_mobile_core_checksum_method_rustaudiodecoder_seek_ms() != 23940.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_sonder_mobile_core_checksum_method_rustaudiodecoder_set_dsp_config() != 64453.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_sonder_mobile_core_checksum_method_usbdirectaudiosink_close_sink() != 39771.toShort()) {
@@ -1551,6 +1578,8 @@ public interface RustAudioDecoderInterface {
     
     fun `seekMs`(`positionMs`: kotlin.ULong)
     
+    fun `setDspConfig`(`config`: DspConfig, `trackRg`: TrackReplayGain)
+    
     companion object
 }
 
@@ -1700,6 +1729,17 @@ open class RustAudioDecoder: Disposable, AutoCloseable, RustAudioDecoderInterfac
     uniffiRustCallWithError(CoreException) { _status ->
     UniffiLib.INSTANCE.uniffi_sonder_mobile_core_fn_method_rustaudiodecoder_seek_ms(
         it, FfiConverterULong.lower(`positionMs`),_status)
+}
+    }
+    
+    
+
+    override fun `setDspConfig`(`config`: DspConfig, `trackRg`: TrackReplayGain)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sonder_mobile_core_fn_method_rustaudiodecoder_set_dsp_config(
+        it, FfiConverterTypeDspConfig.lower(`config`),FfiConverterTypeTrackReplayGain.lower(`trackRg`),_status)
 }
     }
     
@@ -2067,6 +2107,42 @@ public object FfiConverterTypeUsbDirectAudioSink: FfiConverter<UsbDirectAudioSin
 
 
 
+data class ApoParseResult (
+    var `preampDb`: kotlin.Double, 
+    var `bands`: List<PeqBandConfig>, 
+    var `warnings`: List<kotlin.String>
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeApoParseResult: FfiConverterRustBuffer<ApoParseResult> {
+    override fun read(buf: ByteBuffer): ApoParseResult {
+        return ApoParseResult(
+            FfiConverterDouble.read(buf),
+            FfiConverterSequenceTypePeqBandConfig.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ApoParseResult) = (
+            FfiConverterDouble.allocationSize(value.`preampDb`) +
+            FfiConverterSequenceTypePeqBandConfig.allocationSize(value.`bands`) +
+            FfiConverterSequenceString.allocationSize(value.`warnings`)
+    )
+
+    override fun write(value: ApoParseResult, buf: ByteBuffer) {
+            FfiConverterDouble.write(value.`preampDb`, buf)
+            FfiConverterSequenceTypePeqBandConfig.write(value.`bands`, buf)
+            FfiConverterSequenceString.write(value.`warnings`, buf)
+    }
+}
+
+
+
 data class DecoderFormatInfo (
     var `sampleRate`: kotlin.UInt, 
     var `outputSampleRate`: kotlin.UInt, 
@@ -2110,6 +2186,62 @@ public object FfiConverterTypeDecoderFormatInfo: FfiConverterRustBuffer<DecoderF
             FfiConverterUShort.write(value.`channels`, buf)
             FfiConverterBoolean.write(value.`isDsd`, buf)
             FfiConverterULong.write(value.`durationMs`, buf)
+    }
+}
+
+
+
+data class DspConfig (
+    var `enabled`: kotlin.Boolean, 
+    var `peqEnabled`: kotlin.Boolean, 
+    var `peqPreampDb`: kotlin.Double, 
+    var `peqBands`: List<PeqBandConfig>, 
+    var `crossfeedEnabled`: kotlin.Boolean, 
+    var `crossfeedPreset`: CrossfeedPresetKind, 
+    var `replayGainMode`: ReplayGainMode, 
+    var `replayGainPreampDb`: kotlin.Double
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDspConfig: FfiConverterRustBuffer<DspConfig> {
+    override fun read(buf: ByteBuffer): DspConfig {
+        return DspConfig(
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterSequenceTypePeqBandConfig.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterTypeCrossfeedPresetKind.read(buf),
+            FfiConverterTypeReplayGainMode.read(buf),
+            FfiConverterDouble.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DspConfig) = (
+            FfiConverterBoolean.allocationSize(value.`enabled`) +
+            FfiConverterBoolean.allocationSize(value.`peqEnabled`) +
+            FfiConverterDouble.allocationSize(value.`peqPreampDb`) +
+            FfiConverterSequenceTypePeqBandConfig.allocationSize(value.`peqBands`) +
+            FfiConverterBoolean.allocationSize(value.`crossfeedEnabled`) +
+            FfiConverterTypeCrossfeedPresetKind.allocationSize(value.`crossfeedPreset`) +
+            FfiConverterTypeReplayGainMode.allocationSize(value.`replayGainMode`) +
+            FfiConverterDouble.allocationSize(value.`replayGainPreampDb`)
+    )
+
+    override fun write(value: DspConfig, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`enabled`, buf)
+            FfiConverterBoolean.write(value.`peqEnabled`, buf)
+            FfiConverterDouble.write(value.`peqPreampDb`, buf)
+            FfiConverterSequenceTypePeqBandConfig.write(value.`peqBands`, buf)
+            FfiConverterBoolean.write(value.`crossfeedEnabled`, buf)
+            FfiConverterTypeCrossfeedPresetKind.write(value.`crossfeedPreset`, buf)
+            FfiConverterTypeReplayGainMode.write(value.`replayGainMode`, buf)
+            FfiConverterDouble.write(value.`replayGainPreampDb`, buf)
     }
 }
 
@@ -2219,6 +2351,90 @@ public object FfiConverterTypeLocalAudioMeta: FfiConverterRustBuffer<LocalAudioM
 
 
 
+data class PeqBandConfig (
+    var `kind`: PeqBandKind, 
+    var `freqHz`: kotlin.Double, 
+    var `gainDb`: kotlin.Double, 
+    var `q`: kotlin.Double, 
+    var `enabled`: kotlin.Boolean
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePeqBandConfig: FfiConverterRustBuffer<PeqBandConfig> {
+    override fun read(buf: ByteBuffer): PeqBandConfig {
+        return PeqBandConfig(
+            FfiConverterTypePeqBandKind.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PeqBandConfig) = (
+            FfiConverterTypePeqBandKind.allocationSize(value.`kind`) +
+            FfiConverterDouble.allocationSize(value.`freqHz`) +
+            FfiConverterDouble.allocationSize(value.`gainDb`) +
+            FfiConverterDouble.allocationSize(value.`q`) +
+            FfiConverterBoolean.allocationSize(value.`enabled`)
+    )
+
+    override fun write(value: PeqBandConfig, buf: ByteBuffer) {
+            FfiConverterTypePeqBandKind.write(value.`kind`, buf)
+            FfiConverterDouble.write(value.`freqHz`, buf)
+            FfiConverterDouble.write(value.`gainDb`, buf)
+            FfiConverterDouble.write(value.`q`, buf)
+            FfiConverterBoolean.write(value.`enabled`, buf)
+    }
+}
+
+
+
+data class TrackReplayGain (
+    var `trackGainDb`: kotlin.Double?, 
+    var `trackPeak`: kotlin.Double?, 
+    var `albumGainDb`: kotlin.Double?, 
+    var `albumPeak`: kotlin.Double?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTrackReplayGain: FfiConverterRustBuffer<TrackReplayGain> {
+    override fun read(buf: ByteBuffer): TrackReplayGain {
+        return TrackReplayGain(
+            FfiConverterOptionalDouble.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+            FfiConverterOptionalDouble.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TrackReplayGain) = (
+            FfiConverterOptionalDouble.allocationSize(value.`trackGainDb`) +
+            FfiConverterOptionalDouble.allocationSize(value.`trackPeak`) +
+            FfiConverterOptionalDouble.allocationSize(value.`albumGainDb`) +
+            FfiConverterOptionalDouble.allocationSize(value.`albumPeak`)
+    )
+
+    override fun write(value: TrackReplayGain, buf: ByteBuffer) {
+            FfiConverterOptionalDouble.write(value.`trackGainDb`, buf)
+            FfiConverterOptionalDouble.write(value.`trackPeak`, buf)
+            FfiConverterOptionalDouble.write(value.`albumGainDb`, buf)
+            FfiConverterOptionalDouble.write(value.`albumPeak`, buf)
+    }
+}
+
+
+
 
 
 sealed class CoreException: kotlin.Exception() {
@@ -2317,6 +2533,104 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
     }
 
 }
+
+
+
+
+enum class CrossfeedPresetKind {
+    
+    DEFAULT,
+    CHU_MOY,
+    JAN_MEIER,
+    SUBTLE;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCrossfeedPresetKind: FfiConverterRustBuffer<CrossfeedPresetKind> {
+    override fun read(buf: ByteBuffer) = try {
+        CrossfeedPresetKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: CrossfeedPresetKind) = 4UL
+
+    override fun write(value: CrossfeedPresetKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class PeqBandKind {
+    
+    PEAK,
+    LOW_SHELF,
+    HIGH_SHELF,
+    LOW_PASS,
+    HIGH_PASS,
+    BAND_PASS,
+    NOTCH;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePeqBandKind: FfiConverterRustBuffer<PeqBandKind> {
+    override fun read(buf: ByteBuffer) = try {
+        PeqBandKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: PeqBandKind) = 4UL
+
+    override fun write(value: PeqBandKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class ReplayGainMode {
+    
+    OFF,
+    TRACK,
+    ALBUM;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeReplayGainMode: FfiConverterRustBuffer<ReplayGainMode> {
+    override fun read(buf: ByteBuffer) = try {
+        ReplayGainMode.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: ReplayGainMode) = 4UL
+
+    override fun write(value: ReplayGainMode, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
 
 
 
@@ -2477,6 +2791,81 @@ public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteA
         }
     }
 }
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.String>> {
+    override fun read(buf: ByteBuffer): List<kotlin.String> {
+        val len = buf.getInt()
+        return List<kotlin.String>(len) {
+            FfiConverterString.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.String>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterString.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.String>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterString.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypePeqBandConfig: FfiConverterRustBuffer<List<PeqBandConfig>> {
+    override fun read(buf: ByteBuffer): List<PeqBandConfig> {
+        val len = buf.getInt()
+        return List<PeqBandConfig>(len) {
+            FfiConverterTypePeqBandConfig.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PeqBandConfig>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePeqBandConfig.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PeqBandConfig>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePeqBandConfig.write(it, buf)
+        }
+    }
+} fun `exportEqualizerApo`(`preampDb`: kotlin.Double, `bands`: List<PeqBandConfig>): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_sonder_mobile_core_fn_func_export_equalizer_apo(
+        FfiConverterDouble.lower(`preampDb`),FfiConverterSequenceTypePeqBandConfig.lower(`bands`),_status)
+}
+    )
+    }
+    
+
+    @Throws(CoreException::class) fun `parseEqualizerApo`(`text`: kotlin.String): ApoParseResult {
+            return FfiConverterTypeApoParseResult.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_sonder_mobile_core_fn_func_parse_equalizer_apo(
+        FfiConverterString.lower(`text`),_status)
+}
+    )
+    }
+    
+
     @Throws(CoreException::class) fun `probeAudioFd`(`fd`: kotlin.Int, `extHint`: kotlin.String): LocalAudioMeta {
             return FfiConverterTypeLocalAudioMeta.lift(
     uniffiRustCallWithError(CoreException) { _status ->

@@ -133,6 +133,8 @@ import dev.sonder.mobile.data.local.LocalLibraryScanner
 import dev.sonder.mobile.data.local.ScanProgressState
 import dev.sonder.mobile.data.local.resolveActiveLibrarySource
 import java.io.File
+import dev.sonder.mobile.playback.DspPreferencesStore
+import dev.sonder.mobile.playback.DspSettings
 import dev.sonder.mobile.playback.HybridPlaybackBackend
 import dev.sonder.mobile.playback.PlaybackClientHolder
 import dev.sonder.mobile.playback.PlaybackState
@@ -278,6 +280,7 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
         LocalLibraryRepository(localDb, artCacheDir)
     }
     val sourcePrefs = remember(context) { LibrarySourcePreferences(context) }
+    val dspPrefs = remember(context) { DspPreferencesStore(context) }
 
     val localRoots by localDb.rootDao().observeRoots().collectAsState(initial = emptyList())
     val localTrackCount by localDb.trackDao().observeTrackCount().collectAsState(initial = 0)
@@ -285,6 +288,7 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
     val scanProgress by localScanner.progress.collectAsState()
     val sourceMode by sourcePrefs.sourceModeFlow.collectAsState(initial = LibrarySourceMode.Auto)
     val usbDirectEnabled by sourcePrefs.usbDirectEnabledFlow.collectAsState(initial = false)
+    val dspSettings by dspPrefs.settingsFlow.collectAsState(initial = DspSettings())
 
     val activeSource = resolveActiveLibrarySource(
         mode = sourceMode,
@@ -304,6 +308,10 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
 
     LaunchedEffect(usbDirectEnabled) {
         playback.setUsbDirectEnabled(usbDirectEnabled)
+    }
+
+    LaunchedEffect(dspSettings) {
+        playback.setDspSettings(dspSettings)
     }
 
     DisposableEffect(playback) {
@@ -679,6 +687,11 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                                             playback.setUsbDirectEnabled(enabled)
                                         },
                                         onRequestUsbPermission = { playback.requestUsbDirectPermission() },
+                                        dspSettings = dspSettings,
+                                        onUpdateDspSettings = { updated ->
+                                            scope.launch { dspPrefs.save(updated) }
+                                            playback.setDspSettings(updated)
+                                        },
                                     )
                                     else -> Unit
                                 }
@@ -839,6 +852,10 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                         repository = activeRepo,
                         backend = playback,
                         onDismiss = { nowPlayingOpen = false },
+                        onUpdateDspSettings = { updated ->
+                            scope.launch { dspPrefs.save(updated) }
+                            playback.setDspSettings(updated)
+                        },
                     )
                 }
             }

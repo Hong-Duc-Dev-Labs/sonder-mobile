@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import uniffi.sonder_mobile_core.RustAudioDecoder
+import uniffi.sonder_mobile_core.TrackReplayGain
 import uniffi.sonder_mobile_core.UsbDirectAudioSink
 import kotlin.random.Random
 
@@ -54,6 +55,9 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
 
     @Volatile
     private var usbDirectEnabled = false
+
+    @Volatile
+    private var dspSettings = DspSettings()
 
     @Volatile
     private var activeDecoder: RustAudioDecoder? = null
@@ -149,6 +153,7 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                     usbOutput = usbPreview,
                     isLocalSource = true,
                     usingRustDecoder = true,
+                    dspSettings = dspSettings,
                 ),
                 availableOutputs = snapshot.outputs,
                 activeOutput = snapshot.activeOutput,
@@ -156,6 +161,7 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                 usbDirectPermissionNeeded = usbDirectEnabled && dacInfo != null && !dacInfo.hasPermission,
                 usbDirectDacName = dacInfo?.displayName,
                 usbDirectActive = false,
+                dspSettings = dspSettings,
             )
         }
 
@@ -184,6 +190,9 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
 
         synchronized(stateLock) {
             activeDecoder = decoder
+            runCatching {
+                decoder.setDspConfig(dspSettings.toUniffi(), track.toTrackReplayGain())
+            }
         }
 
         try {
@@ -248,6 +257,7 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                             usbOutput = directUsbStatus,
                             isLocalSource = true,
                             usingRustDecoder = true,
+                            dspSettings = dspSettings,
                         ),
                         availableOutputs = snapshot.outputs,
                         activeOutput = snapshot.activeOutput,
@@ -349,6 +359,7 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                         usbOutput = usbStatus,
                         isLocalSource = true,
                         usingRustDecoder = true,
+                        dspSettings = dspSettings,
                     ),
                     availableOutputs = snapshot.outputs,
                     activeOutput = snapshot.activeOutput,
@@ -670,6 +681,27 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
         usbDirectController.requestPermission()
     }
 
+    override fun setDspSettings(settings: DspSettings) {
+        dspSettings = settings
+        val track = _state.value.currentTrack
+        synchronized(stateLock) {
+            if (track != null) {
+                runCatching {
+                    activeDecoder?.setDspConfig(settings.toUniffi(), track.toTrackReplayGain())
+                }
+            }
+        }
+        _state.update { it.copy(dspSettings = settings) }
+        refreshAudioOutputsAndSignalPath()
+    }
+
+    private fun TrackDto.toTrackReplayGain(): TrackReplayGain = TrackReplayGain(
+        trackGainDb = rgTrackGain,
+        trackPeak = rgTrackPeak,
+        albumGainDb = rgAlbumGain,
+        albumPeak = rgAlbumPeak,
+    )
+
     private fun restartCurrentTrackPreservingPosition() {
         val cur = _state.value
         val queue = cur.queue
@@ -717,6 +749,7 @@ class RustPlaybackBackend(private val context: Context) : PlaybackBackend {
                 usbOutput = usbStatus,
                 isLocalSource = true,
                 usingRustDecoder = true,
+                dspSettings = dspSettings,
             )
         } else {
             currentState.signalPath

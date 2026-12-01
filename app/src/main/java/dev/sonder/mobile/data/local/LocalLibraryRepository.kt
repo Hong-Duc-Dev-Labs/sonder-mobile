@@ -157,6 +157,10 @@ class LocalLibraryRepository(
             artHash = artHash,
             artColors = decodeArtColors(artColorsJson),
             isFavorite = isFavorite,
+            rgTrackGain = rgTrackGain,
+            rgTrackPeak = rgTrackPeak,
+            rgAlbumGain = rgAlbumGain,
+            rgAlbumPeak = rgAlbumPeak,
         )
     }
 

@@ -75,6 +75,7 @@ data class PlaybackState(
     val usbDirectPermissionNeeded: Boolean = false,
     val usbDirectDacName: String? = null,
     val usbDirectActive: Boolean = false,
+    val dspSettings: DspSettings = DspSettings(),
 ) {
     val currentTrack: TrackDto?
         get() = queue.getOrNull(currentIndex)
@@ -108,6 +109,7 @@ interface PlaybackBackend {
     fun selectAudioOutput(deviceId: Int?)
     fun setUsbDirectEnabled(enabled: Boolean) {}
     fun requestUsbDirectPermission() {}
+    fun setDspSettings(settings: DspSettings) {}
     fun stop()
     fun release()
 }
@@ -147,6 +149,7 @@ fun computeSignalPath(
     usbOutput: UsbOutputStatus,
     isLocalSource: Boolean = false,
     usingRustDecoder: Boolean = false,
+    dspSettings: DspSettings = DspSettings(),
 ): SignalPathState {
     if (track == null) return SignalPathState()
     if (track.isDsd && !usingRustDecoder) {
@@ -216,6 +219,37 @@ fun computeSignalPath(
                 isLossless = true,
             ),
         )
+        if (usingRustDecoder && dspSettings.isEffectivelyActive()) {
+            if (dspSettings.isPeqActive) {
+                val activeCount = dspSettings.peqBands.count { it.enabled }
+                val label = dspSettings.peqPresetName?.let { "$it · " }.orEmpty()
+                add(
+                    SignalPathStage(
+                        title = "DSP · PEQ",
+                        detail = "${label}${activeCount} bands · Preamp ${"%.1f".format(dspSettings.peqPreampDb)} dB (64-bit float)",
+                        isLossless = true,
+                    ),
+                )
+            }
+            if (dspSettings.isCrossfeedActive) {
+                add(
+                    SignalPathStage(
+                        title = "DSP · Crossfeed",
+                        detail = "${dspSettings.crossfeedPreset.label} (64-bit float)",
+                        isLossless = true,
+                    ),
+                )
+            }
+            if (dspSettings.isReplayGainActive) {
+                add(
+                    SignalPathStage(
+                        title = "DSP · ReplayGain",
+                        detail = "${dspSettings.replayGainMode.label} mode · Preamp ${"%.1f".format(dspSettings.replayGainPreampDb)} dB",
+                        isLossless = true,
+                    ),
+                )
+            }
+        }
         add(
             SignalPathStage(
                 title = "Output",
@@ -225,12 +259,14 @@ fun computeSignalPath(
         )
     }
 
-    val bitPerfect = usbOutput.isUsbDac && usbOutput.bitPerfectActive
+    val dspActive = usingRustDecoder && dspSettings.isEffectivelyActive()
+    val bitPerfect = usbOutput.isUsbDac && usbOutput.bitPerfectActive && !dspActive
     val uacTag = usbOutput.uacLabel?.takeIf { it.isNotBlank() } ?: "UAC"
     val summary = when {
         track.isDsd && bitPerfect && usbOutput.isUsbDirect ->
             "Bit-Perfect · USB Host Direct ($uacTag) · DSD → 176.4 kHz / 24-bit"
         track.isDsd && bitPerfect -> "Bit-Perfect · DSD → 176.4 kHz / 24-bit"
+        track.isDsd && dspActive -> "Enhanced DSD → PCM · 176.4 kHz / 24-bit"
         track.isDsd -> "Lossless DSD → PCM · 176.4 kHz / 24-bit"
         bitPerfect && usbOutput.isUsbDirect -> {
             val outRateStr = usbOutput.negotiatedSampleRate?.let(::formatRate) ?: rateStr
@@ -238,6 +274,12 @@ fun computeSignalPath(
             "Bit-Perfect · USB Host Direct ($uacTag) · $outRateStr / $outDepthStr"
         }
         bitPerfect -> "Bit-Perfect · $rateStr / $depthStr"
+        dspActive && usbOutput.isUsbDirect -> {
+            val outRateStr = usbOutput.negotiatedSampleRate?.let(::formatRate) ?: rateStr
+            val outDepthStr = usbOutput.negotiatedBitDepth?.let { "$it-bit" } ?: depthStr
+            "Enhanced · USB Host Direct ($uacTag) · $outRateStr / $outDepthStr"
+        }
+        dspActive -> "Enhanced DSP · $rateStr / $depthStr"
         isLocalSource || usingRustDecoder -> "Lossless Local · $rateStr / $depthStr"
         else -> "Lossless Stream · $rateStr / $depthStr"
     }

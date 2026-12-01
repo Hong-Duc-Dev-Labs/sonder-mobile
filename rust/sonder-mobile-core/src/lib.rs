@@ -1,10 +1,15 @@
 mod decoder;
+mod dsp;
 mod probe;
 mod usb_sink;
 
 use std::fs::File;
 
 pub use decoder::RustAudioDecoder;
+pub use dsp::{
+    ApoParseResult, CrossfeedPresetKind, DspConfig, PeqBandConfig, PeqBandKind, ReplayGainMode,
+    TrackReplayGain, export_equalizer_apo, parse_equalizer_apo,
+};
 pub use usb_sink::UsbDirectAudioSink;
 
 uniffi::setup_scaffolding!();

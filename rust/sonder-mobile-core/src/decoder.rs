@@ -2,8 +2,9 @@ use std::fs::File;
 use std::sync::{Arc, Mutex};
 
 use sonder_decode::{SourceDecoder, TrackFormat};
-use sonder_dsp::{DSD_PCM_RATES, DsdToPcm, Stage};
+use sonder_dsp::{DSD_PCM_RATES, DsdToPcm, StreamFormat};
 
+use crate::dsp::{DspChain, DspConfig, TrackReplayGain};
 use crate::{CoreError, DecoderFormatInfo, dup_fd_to_file};
 
 struct DecoderInner {
@@ -21,8 +22,8 @@ struct DecoderInner {
     raw_i32_scratch: Vec<i32>,
     raw_dsd_scratch: Vec<u8>,
     dsd_f64_scratch: Vec<f64>,
-    /// Hook point for Item 136 DSP stages (PEQ, Crossfeed, Convolver, Resampler, Headroom, Leveling, Dither).
-    dsp_stages: Vec<Box<dyn Stage>>,
+    /// Item 136 DSP chain (PEQ, Crossfeed, ReplayGain Leveling).
+    dsp_chain: DspChain,
     output_frames_read: u64,
 }
 
@@ -57,6 +58,15 @@ impl RustAudioDecoder {
         }
     }
 
+    pub fn set_dsp_config(&self, config: DspConfig, track_rg: TrackReplayGain) {
+        let mut g = self.inner.lock().unwrap();
+        let format = StreamFormat {
+            rate: g.output_rate.max(1),
+            channels: g.channels.max(1),
+        };
+        g.dsp_chain.configure(&config, &track_rg, format);
+    }
+
     /// Reads up to `max_frames` interleaved PCM frames packed according to `target_bits`:
     /// - `16`: signed 16-bit LE (`ENCODING_PCM_16BIT`)
     /// - `24`: signed 24-bit packed LE (`ENCODING_PCM_24BIT_PACKED`)
@@ -75,6 +85,11 @@ impl RustAudioDecoder {
         while g.pending_offset >= g.pending_i32.len() {
             if !fill_next_block(&mut g)? {
                 return Ok(Vec::new());
+            }
+            if !g.dsp_chain.is_bypassed() {
+                let mut block = std::mem::take(&mut g.pending_i32);
+                g.dsp_chain.process_i32_in_place(&mut block, channels);
+                g.pending_i32 = block;
             }
         }
 
@@ -110,9 +125,7 @@ impl RustAudioDecoder {
         if let Some(dsd2pcm) = g.dsd_to_pcm.as_mut() {
             dsd2pcm.reset();
         }
-        for stage in &mut g.dsp_stages {
-            stage.reset();
-        }
+        g.dsp_chain.reset();
         g.pending_i32.clear();
         g.pending_offset = 0;
         g.output_frames_read = (position_ms.saturating_mul(g.output_rate as u64)) / 1000;
@@ -179,7 +192,7 @@ impl RustAudioDecoder {
                 raw_i32_scratch: Vec::new(),
                 raw_dsd_scratch: Vec::new(),
                 dsd_f64_scratch: Vec::new(),
-                dsp_stages: Vec::new(),
+                dsp_chain: DspChain::new(),
                 output_frames_read: 0,
             }),
         }))

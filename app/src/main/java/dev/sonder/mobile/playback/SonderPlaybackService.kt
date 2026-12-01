@@ -587,6 +587,10 @@ class Media3PlaybackBackend(private val context: Context) : PlaybackBackend {
         usbDirectController.requestPermission()
     }
 
+    override fun setDspSettings(settings: DspSettings) {
+        _state.update { it.copy(dspSettings = settings) }
+    }
+
     private fun sendSelectOutputCommand(ctrl: MediaController, deviceId: Int?) {
         val args = Bundle().apply {
             if (deviceId != null) {

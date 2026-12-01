@@ -50,6 +50,10 @@ data class TrackDto(
     val artHash: String? = null,
     val artColors: List<String> = emptyList(),
     val isFavorite: Boolean = false,
+    val rgTrackGain: Double? = null,
+    val rgTrackPeak: Double? = null,
+    val rgAlbumGain: Double? = null,
+    val rgAlbumPeak: Double? = null,
 )
 
 @Serializable

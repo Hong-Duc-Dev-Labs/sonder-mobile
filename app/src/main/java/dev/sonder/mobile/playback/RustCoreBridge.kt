@@ -1,8 +1,11 @@
 package dev.sonder.mobile.playback
 
+import uniffi.sonder_mobile_core.ApoParseResult
 import uniffi.sonder_mobile_core.LocalAudioMeta
 import uniffi.sonder_mobile_core.RustAudioDecoder
 import uniffi.sonder_mobile_core.UsbDirectAudioSink
+import uniffi.sonder_mobile_core.exportEqualizerApo
+import uniffi.sonder_mobile_core.parseEqualizerApo
 import uniffi.sonder_mobile_core.probeAudioFd
 
 /**
@@ -56,6 +59,27 @@ object RustCoreBridge {
                 channels = channels.toUShort(),
                 subslotSize = subslotSize.toUByte(),
             )
+        }.getOrNull()
+    }
+
+    fun parseApoPreset(text: String): Pair<Double, List<DspPeqBand>>? {
+        if (!isAvailable) return null
+        val res: ApoParseResult = runCatching { parseEqualizerApo(text) }.getOrNull() ?: return null
+        return res.preampDb to res.bands.take(DspSettings.MAX_PEQ_BANDS).map {
+            DspPeqBand(
+                kind = DspBandKind.fromUniffi(it.kind),
+                freqHz = it.freqHz,
+                gainDb = it.gainDb,
+                q = it.q,
+                enabled = it.enabled,
+            )
+        }
+    }
+
+    fun exportApoPreset(preampDb: Double, bands: List<DspPeqBand>): String? {
+        if (!isAvailable) return null
+        return runCatching {
+            exportEqualizerApo(preampDb, bands.map { it.toUniffi() })
         }.getOrNull()
     }
 }

@@ -91,6 +91,11 @@ class HybridPlaybackBackend(context: Context) : PlaybackBackend {
         rust.requestUsbDirectPermission()
     }
 
+    override fun setDspSettings(settings: DspSettings) {
+        media3.setDspSettings(settings)
+        rust.setDspSettings(settings)
+    }
+
     override fun stop() {
         media3.stop()
         rust.stop()

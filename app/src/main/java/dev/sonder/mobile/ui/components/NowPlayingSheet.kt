@@ -22,7 +22,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Image
@@ -63,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import dev.sonder.mobile.R
 import dev.sonder.mobile.data.LibraryRepository
 import dev.sonder.mobile.data.TrackDto
+import dev.sonder.mobile.playback.DspSettings
 import dev.sonder.mobile.playback.PlaybackBackend
 import dev.sonder.mobile.playback.PlaybackState
 import dev.sonder.mobile.playback.RepeatModeSetting
@@ -83,6 +86,7 @@ fun NowPlayingSheet(
     repository: LibraryRepository,
     backend: PlaybackBackend,
     onDismiss: () -> Unit,
+    onUpdateDspSettings: (DspSettings) -> Unit = { backend.setDspSettings(it) },
     modifier: Modifier = Modifier,
 ) {
     val track = playback.currentTrack ?: return
@@ -90,6 +94,7 @@ fun NowPlayingSheet(
     var showVinyl by remember { mutableStateOf(true) }
     var showLyrics by remember { mutableStateOf(false) }
     var showSignalPath by remember { mutableStateOf(false) }
+    var showDsp by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
 
     var scrubbing by remember { mutableStateOf(false) }
@@ -176,6 +181,7 @@ fun NowPlayingSheet(
                             showLyrics = showLyrics,
                             onToggleLyrics = { showLyrics = it },
                             onOpenSignalPath = { showSignalPath = true },
+                            onOpenDsp = { showDsp = true },
                             onOpenQueue = { showQueue = true },
                             onSeekFraction = { target ->
                                 backend.seekTo((target * durationMs).toLong())
@@ -230,6 +236,7 @@ fun NowPlayingSheet(
                         showLyrics = showLyrics,
                         onToggleLyrics = { showLyrics = it },
                         onOpenSignalPath = { showSignalPath = true },
+                        onOpenDsp = { showDsp = true },
                         onOpenQueue = { showQueue = true },
                         onSeekFraction = { target ->
                             backend.seekTo((target * durationMs).toLong())
@@ -259,6 +266,14 @@ fun NowPlayingSheet(
                 onRequestUsbPermission = { backend.requestUsbDirectPermission() },
                 onSelectOutput = { backend.selectAudioOutput(it) },
                 onDismiss = { showSignalPath = false },
+            )
+        }
+
+        if (showDsp) {
+            DspSheet(
+                settings = playback.dspSettings,
+                onUpdateSettings = onUpdateDspSettings,
+                onDismiss = { showDsp = false },
             )
         }
 
@@ -368,6 +383,7 @@ private fun NowPlayingControlsPanel(
     showLyrics: Boolean,
     onToggleLyrics: (Boolean) -> Unit,
     onOpenSignalPath: () -> Unit,
+    onOpenDsp: () -> Unit,
     onOpenQueue: () -> Unit,
     onSeekFraction: (Float) -> Unit,
     onScrubbingChange: (Boolean, Float) -> Unit,
@@ -633,6 +649,22 @@ private fun NowPlayingControlsPanel(
                 Icon(
                     imageVector = Icons.Default.GraphicEq,
                     contentDescription = stringResource(R.string.signal_path_title),
+                )
+            }
+            FilledTonalIconButton(
+                onClick = onOpenDsp,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                    contentColor = if (playback.dspSettings.isEffectivelyActive()) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                ),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Equalizer,
+                    contentDescription = stringResource(R.string.dsp_title),
                 )
             }
             FilledTonalIconButton(

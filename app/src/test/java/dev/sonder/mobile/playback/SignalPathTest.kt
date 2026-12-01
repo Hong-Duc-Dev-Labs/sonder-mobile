@@ -217,4 +217,41 @@ class SignalPathTest {
         assertEquals("TP35 · USB Host Direct (UAC2 · 96 kHz / 24-bit)", outputStage.detail)
         assertTrue(outputStage.isLossless)
     }
+
+    @Test
+    fun dspActiveOverridesBitPerfectAndReportsDspStages() {
+        val dsp = DspSettings(
+            enabled = true,
+            peqEnabled = true,
+            peqPreampDb = -4.0,
+            peqBands = listOf(DspPeqBand(freqHz = 100.0, gainDb = 3.0, q = 0.71)),
+            peqPresetName = "HD 600",
+            crossfeedEnabled = true,
+            crossfeedPreset = DspCrossfeedPreset.ChuMoy,
+            replayGainMode = DspReplayGainMode.Track,
+            replayGainPreampDb = 0.0,
+        )
+        val path = computeSignalPath(
+            track = sampleTrack("flac"),
+            usbOutput = UsbOutputStatus(
+                deviceName = "TP35",
+                isUsbDac = true,
+                bitPerfectActive = true,
+                negotiatedSampleRate = 96_000,
+                negotiatedBitDepth = 24,
+                outputType = AudioOutputType.USB_DAC,
+                isUsbDirect = true,
+                uacLabel = "UAC2",
+            ),
+            isLocalSource = true,
+            usingRustDecoder = true,
+            dspSettings = dsp,
+        )
+        assertFalse(path.isBitPerfect)
+        assertTrue(path.isLossless)
+        assertEquals("Enhanced · USB Host Direct (UAC2) · 96 kHz / 24-bit", path.summary)
+        assertTrue(path.stages.any { it.title == "DSP · PEQ" && it.detail.contains("HD 600") })
+        assertTrue(path.stages.any { it.title == "DSP · Crossfeed" && it.detail.contains("Chu Moy") })
+        assertTrue(path.stages.any { it.title == "DSP · ReplayGain" && it.detail.contains("Track") })
+    }
 }

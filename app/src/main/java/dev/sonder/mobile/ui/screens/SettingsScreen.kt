@@ -1,5 +1,6 @@
 package dev.sonder.mobile.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Info
@@ -67,8 +69,10 @@ import dev.sonder.mobile.data.DesktopReachability
 import dev.sonder.mobile.data.local.LibrarySourceMode
 import dev.sonder.mobile.data.local.LocalRootEntity
 import dev.sonder.mobile.data.local.ScanProgressState
+import dev.sonder.mobile.playback.DspSettings
 import dev.sonder.mobile.playback.PlaybackState
 import dev.sonder.mobile.ui.components.AudioOutputSwitcherList
+import dev.sonder.mobile.ui.components.DspSheet
 import dev.sonder.mobile.ui.components.LocalSonderBottomContentPadding
 import dev.sonder.mobile.ui.components.SonderGroupedListContainer
 import dev.sonder.mobile.ui.components.SonderLoadingIndicator
@@ -89,6 +93,8 @@ fun SettingsScreen(
     usbDirectEnabled: Boolean = playbackState.usbDirectEnabled,
     onToggleUsbDirect: (Boolean) -> Unit = {},
     onRequestUsbPermission: () -> Unit = {},
+    dspSettings: DspSettings = playbackState.dspSettings,
+    onUpdateDspSettings: (DspSettings) -> Unit = {},
     modifier: Modifier = Modifier,
     localRoots: List<LocalRootEntity> = emptyList(),
     localAlbumCount: Int = 0,
@@ -103,7 +109,16 @@ fun SettingsScreen(
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     var showForgetDialog by remember { mutableStateOf(false) }
+    var showDspSheet by remember { mutableStateOf(false) }
     val pairedConfig = connectionState.config
+
+    if (showDspSheet) {
+        DspSheet(
+            settings = dspSettings,
+            onUpdateSettings = onUpdateDspSettings,
+            onDismiss = { showDspSheet = false },
+        )
+    }
 
     if (showForgetDialog && pairedConfig != null) {
         AlertDialog(
@@ -405,6 +420,46 @@ fun SettingsScreen(
                             activeOutput = playbackState.activeOutput,
                             onSelectOutput = onSelectAudioOutput,
                         )
+                        SonderGroupedListContainer {
+                            ListItem(
+                                modifier = Modifier.clickable { showDspSheet = true },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                leadingContent = {
+                                    Icon(
+                                        imageVector = Icons.Default.Equalizer,
+                                        contentDescription = null,
+                                        tint = if (dspSettings.isEffectivelyActive()) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.secondary
+                                        },
+                                    )
+                                },
+                                headlineContent = {
+                                    Text(
+                                        text = stringResource(R.string.dsp_title),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                },
+                                supportingContent = {
+                                    val summary = if (dspSettings.isEffectivelyActive()) {
+                                        stringResource(
+                                            R.string.settings_dsp_summary_on,
+                                            dspSettings.peqBands.count { it.enabled },
+                                            if (dspSettings.isCrossfeedActive) dspSettings.crossfeedPreset.name else "Off",
+                                            dspSettings.replayGainMode.label,
+                                        )
+                                    } else {
+                                        stringResource(R.string.settings_dsp_summary_off)
+                                    }
+                                    Text(
+                                        text = summary,
+                                        style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
 

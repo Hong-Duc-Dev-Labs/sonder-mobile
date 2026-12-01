@@ -197,4 +197,24 @@
     <string name="usb_direct_body">Bypass Android OS mixer via USB Host UAC1/UAC2 isochronous output.</string>
     <string name="usb_direct_permission_needed">USB Host permission required for %1$s</string>
     <string name="usb_direct_grant_action">Grant USB Access</string>
+    <string name="dsp_title">DSP &amp; Equalizer</string>
+    <string name="dsp_master_enable">Enable DSP Processing</string>
+    <string name="dsp_master_bypass_hint">Bypassed for bit-perfect passthrough</string>
+    <string name="dsp_master_active_hint">64-bit float PEQ, Crossfeed &amp; ReplayGain</string>
+    <string name="dsp_peq_section">Parametric EQ (PEQ)</string>
+    <string name="dsp_peq_preamp">Preamp: %1$s dB</string>
+    <string name="dsp_peq_add_band">Add Band</string>
+    <string name="dsp_peq_import_apo">Import EqualizerAPO</string>
+    <string name="dsp_peq_import_dialog_title">Import EqualizerAPO (.txt)</string>
+    <string name="dsp_peq_import_placeholder">Paste Preamp / Filter lines…</string>
+    <string name="dsp_peq_import_pick_file">Pick .txt File</string>
+    <string name="dsp_peq_import_apply">Apply</string>
+    <string name="dsp_autoeq_section">AutoEQ Headphone Profiles</string>
+    <string name="dsp_autoeq_search_hint">Search headphone (e.g. HD 600, Aria)</string>
+    <string name="dsp_autoeq_search_action">Search</string>
+    <string name="dsp_crossfeed_section">Headphone Crossfeed</string>
+    <string name="dsp_replaygain_section">ReplayGain Leveling</string>
+    <string name="dsp_replaygain_preamp">ReplayGain Preamp: %1$s dB</string>
+    <string name="settings_dsp_summary_off">Bypassed (bit-perfect passthrough)</string>
+    <string name="settings_dsp_summary_on">Active · %1$d PEQ bands · Crossfeed: %2$s · RG: %3$s</string>
 </resources>

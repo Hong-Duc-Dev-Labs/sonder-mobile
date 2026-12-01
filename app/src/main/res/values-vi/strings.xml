@@ -195,4 +195,24 @@
     <string name="usb_direct_body">Bỏ qua bộ trộn Android qua luồng USB Host UAC1/UAC2 trực tiếp.</string>
     <string name="usb_direct_permission_needed">Cần cấp quyền USB Host cho %1$s</string>
     <string name="usb_direct_grant_action">Cấp quyền USB</string>
+    <string name="dsp_title">DSP &amp; Equalizer</string>
+    <string name="dsp_master_enable">Bật xử lý DSP</string>
+    <string name="dsp_master_bypass_hint">Đang tắt (xuất bit-perfect nguyên bản)</string>
+    <string name="dsp_master_active_hint">PEQ 64-bit float, Crossfeed &amp; ReplayGain</string>
+    <string name="dsp_peq_section">Parametric EQ (PEQ)</string>
+    <string name="dsp_peq_preamp">Preamp: %1$s dB</string>
+    <string name="dsp_peq_add_band">Thêm dải tần</string>
+    <string name="dsp_peq_import_apo">Nhập EqualizerAPO</string>
+    <string name="dsp_peq_import_dialog_title">Nhập EqualizerAPO (.txt)</string>
+    <string name="dsp_peq_import_placeholder">Dán nội dung Preamp / Filter…</string>
+    <string name="dsp_peq_import_pick_file">Chọn tệp .txt</string>
+    <string name="dsp_peq_import_apply">Áp dụng</string>
+    <string name="dsp_autoeq_section">Hồ sơ tai nghe AutoEQ</string>
+    <string name="dsp_autoeq_search_hint">Tìm tai nghe (vd: HD 600, Aria)</string>
+    <string name="dsp_autoeq_search_action">Tìm</string>
+    <string name="dsp_crossfeed_section">Crossfeed tai nghe</string>
+    <string name="dsp_replaygain_section">Cân bằng ReplayGain</string>
+    <string name="dsp_replaygain_preamp">Preamp ReplayGain: %1$s dB</string>
+    <string name="settings_dsp_summary_off">Đang tắt (nguyên bản bit-perfect)</string>
+    <string name="settings_dsp_summary_on">Đang bật · %1$d dải PEQ · Crossfeed: %2$s · RG: %3$s</string>
 </resources>
