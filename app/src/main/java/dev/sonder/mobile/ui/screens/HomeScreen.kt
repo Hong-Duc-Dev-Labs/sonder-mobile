@@ -81,7 +81,9 @@ import dev.sonder.mobile.ui.components.SonderGroupedListContainer
 import dev.sonder.mobile.ui.components.SonderLoadingState
 import dev.sonder.mobile.ui.components.SonderPullToRefreshBox
 import dev.sonder.mobile.ui.theme.SonderFiguresStyle
+import dev.sonder.mobile.ui.theme.LocalIsRootOverlayVisible
 import dev.sonder.mobile.ui.theme.SonderTokens
+import dev.sonder.mobile.ui.theme.sonderCallerManagedSharedElement
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.util.Calendar
@@ -99,6 +101,7 @@ fun HomeScreen(
     isLocalLibrary: Boolean = false,
     onAddLocalFolder: (() -> Unit)? = null,
     onOpenHistoryStats: (() -> Unit)? = null,
+    onOpenAlbumWithKey: ((Long, String) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -282,7 +285,11 @@ fun HomeScreen(
                                         albums = data.recentAlbums,
                                         metrics = carouselMetrics,
                                         artUrlOf = { repository.artUrl(it) },
-                                        onOpenAlbum = onOpenAlbum,
+                                        onOpenAlbum = { id ->
+                                            val key = "home_recent_album_$id"
+                                            if (onOpenAlbumWithKey != null) onOpenAlbumWithKey(id, key) else onOpenAlbum(id)
+                                        },
+                                        keyPrefix = "home_recent_album",
                                     )
                                 }
                             }
@@ -294,7 +301,11 @@ fun HomeScreen(
                                         albums = data.recentlyAddedAlbums,
                                         metrics = carouselMetrics,
                                         artUrlOf = { repository.artUrl(it) },
-                                        onOpenAlbum = onOpenAlbum,
+                                        onOpenAlbum = { id ->
+                                            val key = "home_added_album_$id"
+                                            if (onOpenAlbumWithKey != null) onOpenAlbumWithKey(id, key) else onOpenAlbum(id)
+                                        },
+                                        keyPrefix = "home_added_album",
                                     )
                                 }
                             }
@@ -448,6 +459,7 @@ private fun HeroAlbumCarousel(
     metrics: HomeCarouselMetrics,
     artUrlOf: (String?) -> String?,
     onOpenAlbum: (Long) -> Unit,
+    keyPrefix: String,
 ) {
     if (!HomeCarouselLayout.shouldRenderCarousel(albums.size)) return
     val latestCount by rememberUpdatedState(albums.size)
@@ -476,6 +488,7 @@ private fun HeroAlbumCarousel(
                 artUrl = artUrlOf(album.artHash),
                 shape = itemShape,
                 isHero = true,
+                sharedArtKey = "${keyPrefix}_${album.id}",
                 onClick = { onOpenAlbum(album.id) },
             )
         }
@@ -490,6 +503,7 @@ private fun UncontainedAlbumCarousel(
     metrics: HomeCarouselMetrics,
     artUrlOf: (String?) -> String?,
     onOpenAlbum: (Long) -> Unit,
+    keyPrefix: String,
 ) {
     if (!HomeCarouselLayout.shouldRenderCarousel(albums.size)) return
     val latestCount by rememberUpdatedState(albums.size)
@@ -518,6 +532,7 @@ private fun UncontainedAlbumCarousel(
                 artUrl = artUrlOf(album.artHash),
                 shape = itemShape,
                 isHero = false,
+                sharedArtKey = "${keyPrefix}_${album.id}",
                 onClick = { onOpenAlbum(album.id) },
             )
         }
@@ -531,6 +546,7 @@ private fun CarouselItemScope.CarouselAlbumCard(
     artUrl: String?,
     shape: Shape,
     isHero: Boolean,
+    sharedArtKey: String,
     onClick: () -> Unit,
 ) {
     val artistText = album.artist ?: stringResource(R.string.unknown_artist)
@@ -539,6 +555,7 @@ private fun CarouselItemScope.CarouselAlbumCard(
         currentSizePx = carouselItemDrawInfo.size,
         maxSizePx = carouselItemDrawInfo.maxSize,
     )
+    val rootVisible = LocalIsRootOverlayVisible.current
 
     Box(
         modifier = Modifier
@@ -548,6 +565,7 @@ private fun CarouselItemScope.CarouselAlbumCard(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 shape = shape,
             )
+            .sonderCallerManagedSharedElement(key = sharedArtKey, visible = rootVisible)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(onClick = onClick)
             .semantics(mergeDescendants = true) {

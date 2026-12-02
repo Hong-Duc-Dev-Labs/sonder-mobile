@@ -33,6 +33,8 @@ import dev.sonder.mobile.R
 import dev.sonder.mobile.playback.PlaybackState
 import dev.sonder.mobile.ui.components.SignalPathStatusIcon
 import dev.sonder.mobile.ui.components.WavyLinearProgress
+import dev.sonder.mobile.ui.theme.sonderSharedBounds
+import dev.sonder.mobile.ui.theme.sonderSharedElement
 
 /**
  * Floating Material 3 glass pill docked above bottom navigation or inside the adaptive content pane.
@@ -59,6 +61,7 @@ fun MiniPlayerBar(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
+            .sonderSharedBounds(key = "now_playing_container_${track.id}")
             .semantics {
                 onClick(label = openLabel, action = null)
             },
@@ -81,6 +84,7 @@ fun MiniPlayerBar(
                     artUrl = artUrl,
                     modifier = Modifier
                         .size(44.dp)
+                        .sonderSharedElement(key = "now_playing_art_${track.id}", zIndexInOverlay = 1f)
                         .clip(CircleShape),
                 )
                 Column(modifier = Modifier.weight(1f)) {
@@ -90,6 +94,10 @@ fun MiniPlayerBar(
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.sonderSharedBounds(
+                            key = "now_playing_title_${track.id}",
+                            zIndexInOverlay = 1f,
+                        ),
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

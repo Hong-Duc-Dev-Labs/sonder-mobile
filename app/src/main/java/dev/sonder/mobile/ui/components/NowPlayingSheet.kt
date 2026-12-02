@@ -1,11 +1,25 @@
 package dev.sonder.mobile.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -65,9 +79,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import dev.sonder.mobile.ui.theme.SonderMotion
+import dev.sonder.mobile.ui.theme.sonderSharedBounds
+import dev.sonder.mobile.ui.theme.sonderSharedElement
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -145,7 +166,46 @@ fun NowPlayingSheet(
         label = "expressivePlayCorner",
     )
 
-    Box(modifier = modifier.fillMaxSize()) {
+    val scope = rememberCoroutineScope()
+    val dragOffsetY = remember { Animatable(0f) }
+    val dismissThresholdPx = with(LocalDensity.current) { 120.dp.toPx() }
+    val dragState = rememberDraggableState { delta ->
+        scope.launch {
+            dragOffsetY.snapTo((dragOffsetY.value + delta).coerceAtLeast(0f))
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .sonderSharedBounds(key = "now_playing_container_${track.id}")
+            .graphicsLayer {
+                translationY = dragOffsetY.value
+            }
+            .draggable(
+                orientation = Orientation.Vertical,
+                state = dragState,
+                onDragStopped = { velocity ->
+                    if (dragOffsetY.value > dismissThresholdPx || velocity > 900f) {
+                        onDismiss()
+                    } else {
+                        scope.launch {
+                            dragOffsetY.animateTo(
+                                targetValue = 0f,
+                                animationSpec = if (reduced) {
+                                    snap()
+                                } else {
+                                    spring(
+                                        dampingRatio = SonderMotion.MorphSpatialDamping,
+                                        stiffness = SonderMotion.MorphSpatialStiffness,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                },
+            ),
+    ) {
         if (fogBackdropEnabled) {
             AmbientBackdrop(
                 artColors = track.artColors,
@@ -409,25 +469,48 @@ private fun StageContent(
     repository: LibraryRepository,
     backend: PlaybackBackend,
 ) {
-    if (showLyrics) {
-        LyricStage(
-            trackId = track.id,
-            positionMs = playback.positionMs,
-            repository = repository,
-            onSeekTo = { backend.seekTo(it) },
-        )
-    } else {
-        VinylTurntable(
-            artUrl = repository.artUrl(track.artHash, full = true),
-            isPlaying = playback.isPlaying,
-            progress = sliderFraction,
-            showVinyl = showVinyl,
-            albumTitle = track.album,
-            durationMs = durationMs,
-            onSeekFraction = { fraction ->
-                backend.seekTo((fraction * durationMs).toLong())
-            },
-        )
+    val reduced = rememberReducedMotion()
+    AnimatedContent(
+        targetState = showLyrics,
+        transitionSpec = {
+            if (reduced) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else {
+                val springSpec = spring<Float>(
+                    dampingRatio = SonderMotion.MorphSpatialDamping,
+                    stiffness = SonderMotion.MorphSpatialStiffness,
+                )
+                (fadeIn(springSpec) + scaleIn(initialScale = 0.94f, animationSpec = springSpec)) togetherWith
+                    (fadeOut(springSpec) + scaleOut(targetScale = 0.96f, animationSpec = springSpec))
+            } using SizeTransform(clip = false)
+        },
+        label = "nowPlayingStageMorph",
+    ) { lyricsVisible ->
+        if (lyricsVisible) {
+            LyricStage(
+                trackId = track.id,
+                positionMs = playback.positionMs,
+                isPlaying = playback.isPlaying,
+                repository = repository,
+                onSeekTo = { backend.seekTo(it) },
+            )
+        } else {
+            VinylTurntable(
+                artUrl = repository.artUrl(track.artHash, full = true),
+                isPlaying = playback.isPlaying,
+                progress = sliderFraction,
+                showVinyl = showVinyl,
+                albumTitle = track.album,
+                durationMs = durationMs,
+                onSeekFraction = { fraction ->
+                    backend.seekTo((fraction * durationMs).toLong())
+                },
+                modifier = Modifier.sonderSharedElement(
+                    key = "now_playing_art_${track.id}",
+                    zIndexInOverlay = 1f,
+                ),
+            )
+        }
     }
 }
 
@@ -475,6 +558,10 @@ private fun NowPlayingControlsPanel(
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.sonderSharedBounds(
+                        key = "now_playing_title_${track.id}",
+                        zIndexInOverlay = 1f,
+                    ),
                 )
                 Text(
                     text = listOfNotNull(track.artist, track.album).joinToString(" · "),
