@@ -88,7 +88,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import dev.sonder.mobile.ui.theme.SonderMotion
-import dev.sonder.mobile.ui.theme.sonderSharedBounds
 import dev.sonder.mobile.ui.theme.sonderSharedElement
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Color
@@ -181,7 +180,6 @@ fun NowPlayingSheet(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .sonderSharedBounds(key = "now_playing_container_${track.id}")
             .graphicsLayer {
                 translationY = dragOffsetY.value
             }
@@ -511,7 +509,7 @@ private fun StageContent(
                 onSeekFraction = { fraction ->
                     backend.seekTo((fraction * durationMs).toLong())
                 },
-                modifier = Modifier.sonderSharedElement(
+                artModifier = Modifier.sonderSharedElement(
                     key = "now_playing_art_${track.id}",
                     zIndexInOverlay = 1f,
                 ),
@@ -566,10 +564,6 @@ private fun NowPlayingControlsPanel(
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.sonderSharedBounds(
-                        key = "now_playing_title_${track.id}",
-                        zIndexInOverlay = 1f,
-                    ),
                 )
                 Text(
                     text = listOfNotNull(track.artist, track.album).joinToString(" · "),

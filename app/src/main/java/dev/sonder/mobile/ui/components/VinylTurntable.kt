@@ -243,6 +243,7 @@ fun VinylTurntable(
     progress: Float,
     showVinyl: Boolean,
     modifier: Modifier = Modifier,
+    artModifier: Modifier = Modifier,
     isHiRes: Boolean = false,
     albumTitle: String = "",
     durationMs: Long = 0L,
@@ -278,6 +279,7 @@ fun VinylTurntable(
                 Box(
                     modifier = Modifier
                         .size(coverSide)
+                        .then(artModifier)
                         .clip(RoundedCornerShape(18.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)),
@@ -457,6 +459,7 @@ fun VinylTurntable(
         Box(
             modifier = Modifier
                 .size(stageSide)
+                .then(artModifier)
                 .semantics {
                     contentDescription = turntableDesc
                     if (canSeek) stateDescription = seekHintDesc
