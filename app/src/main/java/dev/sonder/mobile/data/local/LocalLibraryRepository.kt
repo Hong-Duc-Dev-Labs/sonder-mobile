@@ -295,6 +295,7 @@ class LocalLibraryRepository(
         artHash = artHash,
         artColors = decodeArtColors(artColorsJson),
         addedAt = addedAt,
+        isHiRes = isHiRes,
     )
 
     private fun PlaylistSummaryTuple.toDto(): PlaylistDto = PlaylistDto(

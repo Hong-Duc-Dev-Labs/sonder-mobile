@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -231,6 +232,7 @@ fun VinylTurntable(
     progress: Float,
     showVinyl: Boolean,
     modifier: Modifier = Modifier,
+    isHiRes: Boolean = false,
     albumTitle: String = "",
     durationMs: Long = 0L,
     onSeekFraction: ((Float) -> Unit)? = null,
@@ -259,6 +261,14 @@ fun VinylTurntable(
                         contentDescription = albumTitle.ifBlank { null },
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                if (isHiRes) {
+                    HiResAudioBadge(
+                        height = 30.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(12.dp),
                     )
                 }
             }

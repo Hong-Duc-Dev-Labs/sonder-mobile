@@ -96,8 +96,11 @@ import dev.sonder.mobile.data.LibraryRepository
 import dev.sonder.mobile.data.PlaylistDetailDto
 import dev.sonder.mobile.data.PlaylistDto
 import dev.sonder.mobile.data.TrackDto
+import dev.sonder.mobile.data.isHiRes
+import dev.sonder.mobile.data.isHiResAlbum
 import dev.sonder.mobile.data.local.LocalLibraryRepository
 import dev.sonder.mobile.ui.components.DesktopUnavailableEmptyState
+import dev.sonder.mobile.ui.components.HiResAudioBadge
 import dev.sonder.mobile.ui.components.LocalSonderBottomContentPadding
 import dev.sonder.mobile.ui.components.SonderEmptyState
 import dev.sonder.mobile.ui.components.SonderErrorState
@@ -372,19 +375,30 @@ private fun PaginatedAlbumsGrid(
                                     .aspectRatio(1f),
                             )
                             Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = album.title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = album.artist ?: stringResource(R.string.unknown_artist),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = album.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = album.artist ?: stringResource(R.string.unknown_artist),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (album.isHiResAlbum()) {
+                                    HiResAudioBadge(height = 28.dp)
+                                }
+                            }
                         }
                     }
                 }
@@ -1042,6 +1056,7 @@ fun AlbumDetailScreen(
                     onRetry = { retryEpoch++ },
                 )
                 d != null -> {
+                    val albumIsHiRes = d.album.isHiResAlbum() || d.tracks.any { it.isHiRes() }
                     if (isWide) {
                         Row(
                             modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
@@ -1051,10 +1066,20 @@ fun AlbumDetailScreen(
                                 modifier = Modifier.width(260.dp).fillMaxHeight().padding(top = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                CoverArtBox(
-                                    artUrl = repository.artUrl(d.album.artHash, full = true),
-                                    modifier = Modifier.size(184.dp),
-                                )
+                                Box(modifier = Modifier.size(184.dp)) {
+                                    CoverArtBox(
+                                        artUrl = repository.artUrl(d.album.artHash, full = true),
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                    if (albumIsHiRes) {
+                                        HiResAudioBadge(
+                                            height = 30.dp,
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(10.dp),
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = d.album.title,
                                     style = MaterialTheme.typography.headlineSmall,
@@ -1115,10 +1140,20 @@ fun AlbumDetailScreen(
                                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        CoverArtBox(
-                                            artUrl = repository.artUrl(d.album.artHash, full = true),
-                                            modifier = Modifier.size(116.dp),
-                                        )
+                                        Box(modifier = Modifier.size(116.dp)) {
+                                            CoverArtBox(
+                                                artUrl = repository.artUrl(d.album.artHash, full = true),
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                            if (albumIsHiRes) {
+                                                HiResAudioBadge(
+                                                    height = 28.dp,
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(10.dp),
+                                                )
+                                            }
+                                        }
                                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Text(
                                                 text = d.album.title,
@@ -1280,6 +1315,11 @@ fun ArtistDetailScreen(
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
                                             }
+                                        },
+                                        trailingContent = if (album.isHiResAlbum()) {
+                                            { HiResAudioBadge(height = 28.dp) }
+                                        } else {
+                                            null
                                         },
                                     )
                                     if (idx < d.albums.lastIndex) {

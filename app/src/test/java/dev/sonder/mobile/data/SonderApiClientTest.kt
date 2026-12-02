@@ -97,4 +97,118 @@ class SonderApiClientTest {
         assertEquals(true, art.endsWith("/api/v1/art/0123456789abcdef?size=full"))
         assertNull(api.artUrl(null))
     }
+
+    @Test
+    fun parsesAlbumsWithOptionalHiResFields() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "items": [
+                        {
+                          "id": 1,
+                          "title": "Legacy Server Album",
+                          "artist": "Miles Davis",
+                          "trackCount": 5,
+                          "durationMs": 2000000,
+                          "addedAt": 1700000000
+                        },
+                        {
+                          "id": 2,
+                          "title": "Hi-Res Album",
+                          "artist": "Bill Evans",
+                          "trackCount": 8,
+                          "durationMs": 2500000,
+                          "addedAt": 1700000100,
+                          "isHiRes": true,
+                          "sampleRate": 96000,
+                          "bitDepth": 24,
+                          "format": "flac"
+                        }
+                      ],
+                      "total": 2,
+                      "limit": 50,
+                      "offset": 0
+                    }
+                    """.trimIndent(),
+                ),
+        )
+
+        val page = api.albums(limit = 50, offset = 0)
+        assertEquals(2, page.items.size)
+        assertFalse(page.items[0].isHiResAlbum())
+        assertEquals(true, page.items[1].isHiResAlbum())
+    }
+
+    @Test
+    fun parsesTracksWithOptionalServerIsHiResOverride() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "album": {
+                        "id": 10,
+                        "title": "Test Album",
+                        "trackCount": 3,
+                        "durationMs": 540000,
+                        "addedAt": 1700000000
+                      },
+                      "tracks": [
+                        {
+                          "id": 1,
+                          "title": "Legacy Hi-Res Track",
+                          "album": "Test Album",
+                          "albumId": 10,
+                          "durationMs": 180000,
+                          "format": "flac",
+                          "sampleRate": 96000,
+                          "bitDepth": 24,
+                          "channels": 2,
+                          "isDsd": false
+                        },
+                        {
+                          "id": 2,
+                          "title": "Fake Hi-Res Track",
+                          "album": "Test Album",
+                          "albumId": 10,
+                          "durationMs": 180000,
+                          "format": "flac",
+                          "sampleRate": 96000,
+                          "bitDepth": 24,
+                          "channels": 2,
+                          "isDsd": false,
+                          "isHiRes": false
+                        },
+                        {
+                          "id": 3,
+                          "title": "Server Marked Hi-Res",
+                          "album": "Test Album",
+                          "albumId": 10,
+                          "durationMs": 180000,
+                          "format": "flac",
+                          "sampleRate": 44100,
+                          "bitDepth": 16,
+                          "channels": 2,
+                          "isDsd": false,
+                          "isHiRes": true
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                ),
+        )
+
+        val detail = api.album(10L)
+        assertEquals(3, detail.tracks.size)
+        assertNull(detail.tracks[0].isHiRes)
+        assertEquals(true, detail.tracks[0].isHiRes())
+        assertEquals(false, detail.tracks[1].isHiRes)
+        assertFalse(detail.tracks[1].isHiRes())
+        assertEquals(true, detail.tracks[2].isHiRes)
+        assertEquals(true, detail.tracks[2].isHiRes())
+    }
 }

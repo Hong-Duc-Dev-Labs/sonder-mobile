@@ -54,6 +54,7 @@ data class TrackDto(
     val rgTrackPeak: Double? = null,
     val rgAlbumGain: Double? = null,
     val rgAlbumPeak: Double? = null,
+    val isHiRes: Boolean? = null,
 )
 
 @Serializable
@@ -68,7 +69,41 @@ data class AlbumDto(
     val artHash: String? = null,
     val artColors: List<String> = emptyList(),
     val addedAt: Long,
+    val isHiRes: Boolean = false,
+    val sampleRate: Int? = null,
+    val bitDepth: Int? = null,
+    val format: String? = null,
 )
+
+/**
+ * Hi-Res qualification aligned with Sonder Desktop (`app/src/lib/format.ts`):
+ * bitDepth > 16, sampleRate > 48_000 Hz, or DSD (`isDsd` / `dsf` / `dff`).
+ */
+fun isHiResAudio(
+    sampleRate: Int,
+    bitDepth: Int?,
+    format: String = "",
+    isDsd: Boolean = false,
+): Boolean {
+    if (isDsd) return true
+    if (format.equals("dsf", ignoreCase = true) ||
+        format.equals("dff", ignoreCase = true) ||
+        format.equals("dsd", ignoreCase = true)
+    ) {
+        return true
+    }
+    return (bitDepth ?: 0) > 16 || sampleRate > 48_000
+}
+
+fun TrackDto.isHiRes(): Boolean =
+    isHiRes ?: isHiResAudio(sampleRate = sampleRate, bitDepth = bitDepth, format = format, isDsd = isDsd)
+
+fun AlbumDto.isHiResAlbum(): Boolean =
+    isHiRes || isHiResAudio(
+        sampleRate = sampleRate ?: 0,
+        bitDepth = bitDepth,
+        format = format.orEmpty(),
+    )
 
 @Serializable
 data class AlbumDetailDto(

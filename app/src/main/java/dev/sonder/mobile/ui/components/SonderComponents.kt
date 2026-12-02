@@ -1,5 +1,6 @@
 package dev.sonder.mobile.ui.components
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -43,6 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -53,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import dev.sonder.mobile.R
 import dev.sonder.mobile.data.DesktopConnectionState
 import dev.sonder.mobile.data.TrackDto
+import dev.sonder.mobile.data.isHiRes
 import dev.sonder.mobile.playback.formatRate
 import dev.sonder.mobile.ui.theme.SonderFiguresStyle
 
@@ -374,7 +378,7 @@ fun TrackFormatBadge(
     modifier: Modifier = Modifier,
 ) {
     val isDsd = track.isDsd
-    val isHiRes = !isDsd && (track.sampleRate >= 88_200 || (track.bitDepth ?: 16) > 16)
+    val isHiRes = !isDsd && track.isHiRes()
     val containerColor = if (isDsd) {
         MaterialTheme.colorScheme.tertiaryContainer
     } else {
@@ -479,4 +483,20 @@ fun computeBottomContentPadding(
 ): Dp {
     if (useNavigationRail || !showFloatingToolbar) return 32.dp
     return if (hasMiniPlayer) 184.dp else 108.dp
+}
+
+/**
+ * Classic JAS Hi-Res AUDIO badge rendered from the bundled 447×447 `ic_hires_audio` asset.
+ */
+@Composable
+fun HiResAudioBadge(
+    modifier: Modifier = Modifier,
+    height: Dp = 30.dp,
+) {
+    Image(
+        painter = painterResource(id = R.drawable.ic_hires_audio),
+        contentDescription = stringResource(R.string.hi_res_audio_badge),
+        contentScale = ContentScale.Fit,
+        modifier = modifier.size(height),
+    )
 }

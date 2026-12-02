@@ -30,6 +30,7 @@
     <string name="favorite_unmarked">Not favorited (read-only)</string>
     <string name="dsd_unsupported_badge">DSD · Coming in v2</string>
     <string name="dsd_short_badge">DSD (v2)</string>
+    <string name="hi_res_audio_badge">Hi-Res Audio</string>
     <string name="status_bit_perfect">Bit-perfect output</string>
     <string name="status_lossless">Lossless stream</string>
     <string name="status_non_bit_perfect">OS mixer or non-bit-perfect</string>

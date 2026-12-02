@@ -73,7 +73,9 @@ import dev.sonder.mobile.data.HomeDto
 import dev.sonder.mobile.data.LibraryRepository
 import dev.sonder.mobile.data.PlaylistDto
 import dev.sonder.mobile.data.TrackDto
+import dev.sonder.mobile.data.isHiResAlbum
 import dev.sonder.mobile.ui.components.DesktopUnavailableEmptyState
+import dev.sonder.mobile.ui.components.HiResAudioBadge
 import dev.sonder.mobile.ui.components.LocalSonderBottomContentPadding
 import dev.sonder.mobile.ui.components.SonderEmptyState
 import dev.sonder.mobile.ui.components.SonderErrorState
@@ -591,21 +593,33 @@ private fun CarouselItemScope.CarouselAlbumCard(
                 )
                 .graphicsLayer { alpha = labelAlpha },
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = album.title,
-                    style = if (isHero) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
-                    color = SonderTokens.Ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = artistText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SonderTokens.Ink2,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = album.title,
+                        style = if (isHero) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                        color = SonderTokens.Ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = artistText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SonderTokens.Ink2,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (album.isHiResAlbum()) {
+                    HiResAudioBadge(height = if (isHero) 30.dp else 26.dp)
+                }
             }
         }
     }
