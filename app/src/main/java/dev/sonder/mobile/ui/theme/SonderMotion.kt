@@ -2,23 +2,13 @@ package dev.sonder.mobile.ui.theme
 
 import android.content.Context
 import android.provider.Settings
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.BoundsTransform
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.platform.LocalContext
 
 /**
- * M3 Expressive motion constants & helpers for navigation, tab, and morph transitions.
+ * M3 Expressive motion constants & helpers for navigation and tab transitions.
  */
 object SonderMotion {
     const val NavPillSpatialDamping: Float = 0.85f
@@ -33,105 +23,6 @@ object SonderMotion {
 
     const val MorphSpatialDamping: Float = Spring.DampingRatioNoBouncy
     const val MorphSpatialStiffness: Float = Spring.StiffnessMediumLow
-
-    @OptIn(ExperimentalSharedTransitionApi::class)
-    fun morphBoundsTransform(reducedMotion: Boolean): BoundsTransform = BoundsTransform { _, _ ->
-        if (reducedMotion) {
-            snap()
-        } else {
-            spring(
-                dampingRatio = MorphSpatialDamping,
-                stiffness = MorphSpatialStiffness,
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalSharedTransitionApi::class)
-val LocalSharedTransitionScope = staticCompositionLocalOf<SharedTransitionScope?> { null }
-
-val LocalNavAnimatedVisibilityScope = staticCompositionLocalOf<AnimatedVisibilityScope?> { null }
-
-val LocalIsRootOverlayVisible = compositionLocalOf { true }
-
-/**
- * Attaches a Compose `sharedElement` transition when both [LocalSharedTransitionScope] and
- * [LocalNavAnimatedVisibilityScope] are present and reduced motion is disabled.
- */
-@OptIn(ExperimentalSharedTransitionApi::class)
-fun Modifier.sonderSharedElement(
-    key: Any,
-    zIndexInOverlay: Float = 0f,
-): Modifier = composed {
-    val sharedScope = LocalSharedTransitionScope.current
-    val animScope = LocalNavAnimatedVisibilityScope.current
-    val reduced = rememberReducedMotion()
-    if (sharedScope != null && animScope != null && !reduced) {
-        with(sharedScope) {
-            this@composed.sharedElement(
-                sharedContentState = rememberSharedContentState(key = key),
-                animatedVisibilityScope = animScope,
-                boundsTransform = SonderMotion.morphBoundsTransform(reducedMotion = false),
-                zIndexInOverlay = zIndexInOverlay,
-            )
-        }
-    } else {
-        this
-    }
-}
-
-/**
- * Attaches a Compose `sharedBounds` container-transform morph when both
- * [LocalSharedTransitionScope] and [LocalNavAnimatedVisibilityScope] are present
- * and reduced motion is disabled.
- */
-@OptIn(ExperimentalSharedTransitionApi::class)
-fun Modifier.sonderSharedBounds(
-    key: Any,
-    zIndexInOverlay: Float = 0f,
-): Modifier = composed {
-    val sharedScope = LocalSharedTransitionScope.current
-    val animScope = LocalNavAnimatedVisibilityScope.current
-    val reduced = rememberReducedMotion()
-    if (sharedScope != null && animScope != null && !reduced) {
-        with(sharedScope) {
-            this@composed.sharedBounds(
-                sharedContentState = rememberSharedContentState(key = key),
-                animatedVisibilityScope = animScope,
-                boundsTransform = SonderMotion.morphBoundsTransform(reducedMotion = false),
-                resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
-                zIndexInOverlay = zIndexInOverlay,
-            )
-        }
-    } else {
-        this
-    }
-}
-
-/**
- * Attaches a caller-managed `sharedElement` for retained containers (like [RetainedRootTabs])
- * that stay composed underneath detail overlays while toggling [visible].
- */
-@OptIn(ExperimentalSharedTransitionApi::class)
-fun Modifier.sonderCallerManagedSharedElement(
-    key: Any,
-    visible: Boolean,
-    zIndexInOverlay: Float = 0f,
-): Modifier = composed {
-    val sharedScope = LocalSharedTransitionScope.current
-    val reduced = rememberReducedMotion()
-    if (sharedScope != null && !reduced) {
-        with(sharedScope) {
-            this@composed.sharedElementWithCallerManagedVisibility(
-                sharedContentState = rememberSharedContentState(key = key),
-                visible = visible,
-                boundsTransform = SonderMotion.morphBoundsTransform(reducedMotion = false),
-                zIndexInOverlay = zIndexInOverlay,
-            )
-        }
-    } else {
-        this
-    }
 }
 
 /**
