@@ -567,7 +567,6 @@ private fun CarouselItemScope.CarouselAlbumCard(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 shape = shape,
             )
-            .sonderCallerManagedSharedElement(key = sharedArtKey, visible = rootVisible)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(onClick = onClick)
             .semantics(mergeDescendants = true) {
@@ -576,20 +575,27 @@ private fun CarouselItemScope.CarouselAlbumCard(
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (artUrl != null) {
-            AsyncImage(
-                model = artUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Default.MusicNote,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(if (isHero) 40.dp else 32.dp),
-            )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .sonderCallerManagedSharedElement(key = sharedArtKey, visible = rootVisible),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (artUrl != null) {
+                AsyncImage(
+                    model = artUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.MusicNote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(if (isHero) 40.dp else 32.dp),
+                )
+            }
         }
 
         Box(
