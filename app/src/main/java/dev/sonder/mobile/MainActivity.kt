@@ -21,6 +21,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -33,6 +35,7 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -159,6 +162,9 @@ import dev.sonder.mobile.ui.screens.PairScreen
 import dev.sonder.mobile.ui.screens.PlaylistDetailScreen
 import dev.sonder.mobile.ui.screens.SearchScreen
 import dev.sonder.mobile.ui.screens.SettingsScreen
+import dev.sonder.mobile.ui.theme.LocalIsRootOverlayVisible
+import dev.sonder.mobile.ui.theme.LocalNavAnimatedVisibilityScope
+import dev.sonder.mobile.ui.theme.LocalSharedTransitionScope
 import dev.sonder.mobile.ui.theme.SonderMotion
 import dev.sonder.mobile.ui.theme.SonderTheme
 import dev.sonder.mobile.ui.theme.SonderTokens
@@ -195,7 +201,7 @@ private sealed interface NavDestination {
     data object Settings : NavDestination
     data object Pair : NavDestination
     data object HistoryStats : NavDestination
-    data class Album(val id: Long) : NavDestination
+    data class Album(val id: Long, val sharedArtKey: String? = null) : NavDestination
     data class Artist(val id: Long) : NavDestination
     data class Playlist(val id: Long) : NavDestination
 }
@@ -478,11 +484,14 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
             )
         }
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
-        ) {
+        @OptIn(ExperimentalSharedTransitionApi::class)
+        SharedTransitionLayout {
+            CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background),
+                ) {
             if (appPreferences.fogBackdropEnabled) {
                 AmbientBackdrop(
                     artColors = playbackState.currentTrack?.artColors ?: emptyList(),
@@ -646,32 +655,40 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                             }
 
                             val activeRootTab = destination.takeIf { it.isRootTab() }
-                            RetainedRootTabs(
-                                activeRoot = activeRootTab,
-                                reducedMotion = reduced,
-                            ) { rootTab ->
-                                when (rootTab) {
-                                    NavDestination.Home -> HomeScreen(
-                                        connectionState = connectionState,
-                                        repository = repository,
-                                        onOpenAlbum = { destination = NavDestination.Album(it) },
-                                        onOpenPlaylist = { destination = NavDestination.Playlist(it) },
-                                        onPlayTracks = playTracks,
-                                        onOpenSettings = selectSettings,
-                                        isLocalLibrary = isLocalLibrary,
-                                        onAddLocalFolder = requestAddLocalFolder,
-                                        onOpenHistoryStats = { destination = NavDestination.HistoryStats },
-                                    )
-                                    NavDestination.Library -> LibraryHubScreen(
-                                        connectionState = connectionState,
-                                        repository = repository,
-                                        onOpenAlbum = { destination = NavDestination.Album(it) },
-                                        onOpenArtist = { destination = NavDestination.Artist(it) },
-                                        onOpenPlaylist = { destination = NavDestination.Playlist(it) },
-                                        onPlayTracks = playTracks,
-                                        onOpenSettings = selectSettings,
-                                        onAddLocalFolder = requestAddLocalFolder,
-                                    )
+                            val detailDestination = destination.takeUnless { it.isRootTab() }
+                            CompositionLocalProvider(LocalIsRootOverlayVisible provides (detailDestination == null)) {
+                                RetainedRootTabs(
+                                    activeRoot = activeRootTab,
+                                    reducedMotion = reduced,
+                                ) { rootTab ->
+                                    when (rootTab) {
+                                        NavDestination.Home -> HomeScreen(
+                                            connectionState = connectionState,
+                                            repository = repository,
+                                            onOpenAlbum = { destination = NavDestination.Album(it) },
+                                            onOpenAlbumWithKey = { id, key ->
+                                                destination = NavDestination.Album(id, key)
+                                            },
+                                            onOpenPlaylist = { destination = NavDestination.Playlist(it) },
+                                            onPlayTracks = playTracks,
+                                            onOpenSettings = selectSettings,
+                                            isLocalLibrary = isLocalLibrary,
+                                            onAddLocalFolder = requestAddLocalFolder,
+                                            onOpenHistoryStats = { destination = NavDestination.HistoryStats },
+                                        )
+                                        NavDestination.Library -> LibraryHubScreen(
+                                            connectionState = connectionState,
+                                            repository = repository,
+                                            onOpenAlbum = { destination = NavDestination.Album(it) },
+                                            onOpenAlbumWithKey = { id, key ->
+                                                destination = NavDestination.Album(id, key)
+                                            },
+                                            onOpenArtist = { destination = NavDestination.Artist(it) },
+                                            onOpenPlaylist = { destination = NavDestination.Playlist(it) },
+                                            onPlayTracks = playTracks,
+                                            onOpenSettings = selectSettings,
+                                            onAddLocalFolder = requestAddLocalFolder,
+                                        )
                                     NavDestination.Search -> SearchScreen(
                                         connectionState = connectionState,
                                         repository = repository,
@@ -752,10 +769,10 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                                         onOpenHistoryStats = { destination = NavDestination.HistoryStats },
                                     )
                                     else -> Unit
+                                    }
                                 }
                             }
 
-                            val detailDestination = destination.takeUnless { it.isRootTab() }
                             AnimatedContent(
                                 targetState = detailDestination,
                                 modifier = Modifier.fillMaxSize(),
@@ -763,15 +780,23 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                                     if (reduced) {
                                         EnterTransition.None togetherWith ExitTransition.None
                                     } else {
-                                        (fadeIn(tween(SonderMotion.TabFadeInDurationMs)) + scaleIn(
-                                            initialScale = 0.97f,
-                                            animationSpec = tween(SonderMotion.TabFadeInDurationMs),
-                                        )) togetherWith fadeOut(tween(SonderMotion.TabFadeOutDurationMs))
+                                        val morphSpring = spring<Float>(
+                                            dampingRatio = SonderMotion.MorphSpatialDamping,
+                                            stiffness = SonderMotion.MorphSpatialStiffness,
+                                        )
+                                        (fadeIn(morphSpring) + scaleIn(
+                                            initialScale = 0.94f,
+                                            animationSpec = morphSpring,
+                                        )) togetherWith (fadeOut(morphSpring) + scaleOut(
+                                            targetScale = 0.96f,
+                                            animationSpec = morphSpring,
+                                        ))
                                     } using SizeTransform(clip = false)
                                 },
                                 label = "detailDestinationTransition",
                             ) { dest ->
-                                when (dest) {
+                                CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this) {
+                                    when (dest) {
                                     null -> Unit
                                     NavDestination.Pair -> PairScreen(
                                         onPaired = { newConfig ->
@@ -799,6 +824,7 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                                                 repository = repo,
                                                 onBack = { destination = previousRoot },
                                                 onPlayTracks = playTracks,
+                                                sharedArtKey = dest.sharedArtKey,
                                             )
                                         } else {
                                             unavailableDetailFallback()
@@ -845,27 +871,40 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                                         },
                                     )
                                     else -> Unit
+                                    }
                                 }
                             }
                         }
 
-                        if (useNavigationRail && playbackState.currentTrack != null) {
+                        if (useNavigationRail) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(bottom = 8.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                MiniPlayerBar(
-                                    playback = playbackState,
-                                    artUrl = repository?.artUrl(playbackState.currentTrack?.artHash),
-                                    onTogglePlay = { playback.togglePlayPause() },
-                                    onNext = { playback.next() },
-                                    onOpenNowPlaying = {
-                                        if (repository != null) nowPlayingOpen = true
-                                    },
-                                    modifier = Modifier.widthIn(max = 680.dp),
-                                )
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = !nowPlayingOpen && playbackState.currentTrack != null,
+                                    enter = if (reduced) EnterTransition.None else fadeIn(
+                                        spring(stiffness = SonderMotion.MorphSpatialStiffness),
+                                    ),
+                                    exit = if (reduced) ExitTransition.None else fadeOut(
+                                        spring(stiffness = SonderMotion.MorphSpatialStiffness),
+                                    ),
+                                ) {
+                                    CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this) {
+                                        MiniPlayerBar(
+                                            playback = playbackState,
+                                            artUrl = repository?.artUrl(playbackState.currentTrack?.artHash),
+                                            onTogglePlay = { playback.togglePlayPause() },
+                                            onNext = { playback.next() },
+                                            onOpenNowPlaying = {
+                                                if (repository != null) nowPlayingOpen = true
+                                            },
+                                            modifier = Modifier.widthIn(max = 680.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -882,6 +921,7 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                         onSelectSearch = selectSearch,
                         onSelectSettings = selectSettings,
                         playbackState = playbackState,
+                        miniPlayerVisible = !nowPlayingOpen && playbackState.currentTrack != null,
                         artUrl = repository?.artUrl(playbackState.currentTrack?.artHash),
                         onTogglePlay = { playback.togglePlayPause() },
                         onNext = { playback.next() },
@@ -900,25 +940,25 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
         }
     }
 
-            // DiscFlight-inspired spring transition (zeta = 0.58, omega = 10 rad/s) into NowPlayingSheet.
             val slideSpec = if (reduced) {
                 snap<IntOffset>()
             } else {
                 spring(
-                    dampingRatio = SonderTokens.SpringDampingRatio,
-                    stiffness = SonderTokens.SpringStiffness,
+                    dampingRatio = SonderMotion.MorphSpatialDamping,
+                    stiffness = SonderMotion.MorphSpatialStiffness,
                 )
             }
-            val fadeSpec = if (reduced) snap<Float>() else spring(stiffness = SonderTokens.SpringStiffness)
+            val fadeSpec = if (reduced) snap<Float>() else spring(stiffness = SonderMotion.MorphSpatialStiffness)
 
             val activeRepo = repository
             if (activeRepo != null) {
                 AnimatedVisibility(
                     visible = nowPlayingOpen && playbackState.currentTrack != null,
-                    enter = slideInVertically(animationSpec = slideSpec) { it } + fadeIn(fadeSpec),
-                    exit = slideOutVertically(animationSpec = slideSpec) { it } + fadeOut(fadeSpec),
+                    enter = slideInVertically(animationSpec = slideSpec) { it / 6 } + fadeIn(fadeSpec),
+                    exit = slideOutVertically(animationSpec = slideSpec) { it / 6 } + fadeOut(fadeSpec),
                 ) {
-                    NowPlayingSheet(
+                    CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this) {
+                        NowPlayingSheet(
                         playback = playbackState,
                         repository = activeRepo,
                         backend = playback,
@@ -957,10 +997,13 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                             null
                         },
                     )
+                    }
                 }
             }
         }
     }
+            }
+        }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -975,6 +1018,7 @@ private fun CompactFloatingBottomChrome(
     onSelectSearch: () -> Unit,
     onSelectSettings: () -> Unit,
     playbackState: PlaybackState,
+    miniPlayerVisible: Boolean,
     artUrl: String?,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
@@ -989,17 +1033,27 @@ private fun CompactFloatingBottomChrome(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (playbackState.currentTrack != null) {
-            MiniPlayerBar(
-                playback = playbackState,
-                artUrl = artUrl,
-                onTogglePlay = onTogglePlay,
-                onNext = onNext,
-                onOpenNowPlaying = onOpenNowPlaying,
-                modifier = Modifier
-                    .padding(horizontal = 4.dp)
-                    .widthIn(max = 480.dp),
-            )
+        AnimatedVisibility(
+            visible = miniPlayerVisible,
+            enter = if (reducedMotion) EnterTransition.None else fadeIn(
+                spring(stiffness = SonderMotion.MorphSpatialStiffness),
+            ),
+            exit = if (reducedMotion) ExitTransition.None else fadeOut(
+                spring(stiffness = SonderMotion.MorphSpatialStiffness),
+            ),
+        ) {
+            CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this) {
+                MiniPlayerBar(
+                    playback = playbackState,
+                    artUrl = artUrl,
+                    onTogglePlay = onTogglePlay,
+                    onNext = onNext,
+                    onOpenNowPlaying = onOpenNowPlaying,
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .widthIn(max = 480.dp),
+                )
+            }
         }
 
         SonderFloatingNavToolbar(

@@ -166,9 +166,17 @@ data class SearchResultDto(
 )
 
 @Serializable
+data class LyricsWordDto(
+    val startMs: Long,
+    val endMs: Long,
+    val text: String,
+)
+
+@Serializable
 data class LyricsLineDto(
     val startMs: Long,
     val text: String,
+    val words: List<LyricsWordDto> = emptyList(),
 )
 
 @Serializable

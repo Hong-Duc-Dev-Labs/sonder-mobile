@@ -9,9 +9,20 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.graphics.Typeface
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import dev.sonder.mobile.ui.theme.SonderMotion
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -241,27 +252,45 @@ fun VinylTurntable(
     val turntableDesc = stringResource(R.string.turntable_description, albumTitle.ifBlank { "Sonder" })
     val seekHintDesc = stringResource(R.string.turntable_seek_hint)
 
-    if (!showVinyl) {
-        BoxWithConstraints(
-            modifier = modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center,
-        ) {
-            val coverSide = minOf(maxWidth, maxHeight) * 0.84f
-            Box(
-                modifier = Modifier
-                    .size(coverSide)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)),
+    AnimatedContent(
+        targetState = showVinyl,
+        modifier = modifier.fillMaxSize(),
+        transitionSpec = {
+            if (reduced) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else {
+                val springSpec = spring<Float>(
+                    dampingRatio = SonderMotion.MorphSpatialDamping,
+                    stiffness = SonderMotion.MorphSpatialStiffness,
+                )
+                (fadeIn(springSpec) + scaleIn(initialScale = 0.92f, animationSpec = springSpec)) togetherWith
+                    (fadeOut(springSpec) + scaleOut(targetScale = 0.94f, animationSpec = springSpec))
+            } using SizeTransform(clip = false)
+        },
+        label = "vinylCoverMorph",
+    ) { vinylMode ->
+        if (!vinylMode) {
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) {
-                if (artUrl != null) {
-                    AsyncImage(
-                        model = artUrl,
-                        contentDescription = albumTitle.ifBlank { null },
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                val coverSide = minOf(maxWidth, maxHeight) * 0.84f
+                Box(
+                    modifier = Modifier
+                        .size(coverSide)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (artUrl != null) {
+                        AsyncImage(
+                            model = artUrl,
+                            contentDescription = albumTitle.ifBlank { null },
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
                 if (isHiRes) {
                     HiResAudioBadge(
@@ -272,9 +301,8 @@ fun VinylTurntable(
                     )
                 }
             }
+            return@AnimatedContent
         }
-        return
-    }
 
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -408,7 +436,7 @@ fun VinylTurntable(
     )
 
     BoxWithConstraints(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
         val stageSide = minOf(maxWidth, maxHeight)
@@ -848,6 +876,7 @@ fun VinylTurntable(
                 }
             }
         }
+    }
     }
 }
 

@@ -108,7 +108,10 @@ import dev.sonder.mobile.ui.components.SonderGroupedListContainer
 import dev.sonder.mobile.ui.components.SonderLoadingState
 import dev.sonder.mobile.ui.components.SonderPullToRefreshBox
 import dev.sonder.mobile.ui.components.TrackFormatBadge
+import dev.sonder.mobile.ui.theme.LocalIsRootOverlayVisible
 import dev.sonder.mobile.ui.theme.SonderFiguresStyle
+import dev.sonder.mobile.ui.theme.sonderCallerManagedSharedElement
+import dev.sonder.mobile.ui.theme.sonderSharedElement
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -133,6 +136,7 @@ fun LibraryHubScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     onAddLocalFolder: (() -> Unit)? = null,
+    onOpenAlbumWithKey: ((Long, String) -> Unit)? = null,
 ) {
     var activeTab by rememberSaveable { mutableStateOf(LibraryTab.Albums) }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -194,7 +198,13 @@ fun LibraryHubScreen(
                     onAddLocalFolder = onAddLocalFolder,
                 )
                 else -> when (activeTab) {
-                    LibraryTab.Albums -> PaginatedAlbumsGrid(connectionState, repository, onOpenAlbum, onOpenSettings)
+                    LibraryTab.Albums -> PaginatedAlbumsGrid(
+                        connectionState = connectionState,
+                        repository = repository,
+                        onOpenAlbum = onOpenAlbum,
+                        onOpenSettings = onOpenSettings,
+                        onOpenAlbumWithKey = onOpenAlbumWithKey,
+                    )
                     LibraryTab.Artists -> ArtistsList(connectionState, repository, onOpenArtist, onOpenSettings)
                     LibraryTab.Songs -> PaginatedSongsList(connectionState, repository, onPlayTracks, onOpenSettings)
                     LibraryTab.Playlists -> PlaylistsList(connectionState, repository, onOpenPlaylist, onOpenSettings)
@@ -259,6 +269,7 @@ private fun PaginatedAlbumsGrid(
     repository: LibraryRepository,
     onOpenAlbum: (Long) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenAlbumWithKey: ((Long, String) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var albums by remember { mutableStateOf<List<AlbumDto>>(emptyList()) }
@@ -358,8 +369,12 @@ private fun PaginatedAlbumsGrid(
                     if (idx >= albums.size - 6 && albums.size < total) {
                         LaunchedEffect(albums.size) { loadNextPage() }
                     }
+                    val sharedKey = "library_album_${album.id}"
+                    val rootVisible = LocalIsRootOverlayVisible.current
                     ElevatedCard(
-                        onClick = { onOpenAlbum(album.id) },
+                        onClick = {
+                            if (onOpenAlbumWithKey != null) onOpenAlbumWithKey(album.id, sharedKey) else onOpenAlbum(album.id)
+                        },
                         shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.elevatedCardColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -372,7 +387,8 @@ private fun PaginatedAlbumsGrid(
                                 artUrl = repository.artUrl(album.artHash),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .aspectRatio(1f),
+                                    .aspectRatio(1f)
+                                    .sonderCallerManagedSharedElement(key = sharedKey, visible = rootVisible),
                             )
                             Spacer(Modifier.height(8.dp))
                             Row(
@@ -1019,6 +1035,7 @@ fun AlbumDetailScreen(
     onBack: () -> Unit,
     onPlayTracks: (List<TrackDto>, Int) -> Unit,
     modifier: Modifier = Modifier,
+    sharedArtKey: String? = null,
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     var detail by remember { mutableStateOf<AlbumDetailDto?>(null) }
@@ -1069,7 +1086,15 @@ fun AlbumDetailScreen(
                                 Box(modifier = Modifier.size(184.dp)) {
                                     CoverArtBox(
                                         artUrl = repository.artUrl(d.album.artHash, full = true),
-                                        modifier = Modifier.fillMaxSize(),
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .then(
+                                                if (sharedArtKey != null) {
+                                                    Modifier.sonderSharedElement(key = sharedArtKey, zIndexInOverlay = 1f)
+                                                } else {
+                                                    Modifier
+                                                },
+                                            ),
                                     )
                                     if (albumIsHiRes) {
                                         HiResAudioBadge(
@@ -1143,7 +1168,15 @@ fun AlbumDetailScreen(
                                         Box(modifier = Modifier.size(116.dp)) {
                                             CoverArtBox(
                                                 artUrl = repository.artUrl(d.album.artHash, full = true),
-                                                modifier = Modifier.fillMaxSize(),
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .then(
+                                                        if (sharedArtKey != null) {
+                                                            Modifier.sonderSharedElement(key = sharedArtKey, zIndexInOverlay = 1f)
+                                                        } else {
+                                                            Modifier
+                                                        },
+                                                    ),
                                             )
                                             if (albumIsHiRes) {
                                                 HiResAudioBadge(
