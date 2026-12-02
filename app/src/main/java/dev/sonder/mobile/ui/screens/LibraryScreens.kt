@@ -1056,6 +1056,7 @@ fun AlbumDetailScreen(
                     onRetry = { retryEpoch++ },
                 )
                 d != null -> {
+                    val albumIsHiRes = d.album.isHiResAlbum() || d.tracks.any { it.isHiRes() }
                     if (isWide) {
                         Row(
                             modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
@@ -1065,10 +1066,20 @@ fun AlbumDetailScreen(
                                 modifier = Modifier.width(260.dp).fillMaxHeight().padding(top = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                CoverArtBox(
-                                    artUrl = repository.artUrl(d.album.artHash, full = true),
-                                    modifier = Modifier.size(184.dp),
-                                )
+                                Box(modifier = Modifier.size(184.dp)) {
+                                    CoverArtBox(
+                                        artUrl = repository.artUrl(d.album.artHash, full = true),
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                    if (albumIsHiRes) {
+                                        HiResAudioBadge(
+                                            height = 30.dp,
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(10.dp),
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = d.album.title,
                                     style = MaterialTheme.typography.headlineSmall,
@@ -1083,20 +1094,11 @@ fun AlbumDetailScreen(
                                     d.album.year?.toString(),
                                     pluralStringResource(R.plurals.track_count, d.tracks.size, d.tracks.size),
                                 ).joinToString(" · ")
-                                val albumIsHiRes = d.album.isHiResAlbum() || d.tracks.any { it.isHiRes() }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Text(
-                                        text = meta,
-                                        style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    if (albumIsHiRes) {
-                                        HiResAudioBadge(height = 26.dp)
-                                    }
-                                }
+                                Text(
+                                    text = meta,
+                                    style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                                 if (d.tracks.isNotEmpty()) {
                                     FilledTonalButton(onClick = { onPlayTracks(d.tracks, 0) }) {
                                         Icon(Icons.Default.PlayArrow, contentDescription = null)
@@ -1138,10 +1140,20 @@ fun AlbumDetailScreen(
                                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        CoverArtBox(
-                                            artUrl = repository.artUrl(d.album.artHash, full = true),
-                                            modifier = Modifier.size(116.dp),
-                                        )
+                                        Box(modifier = Modifier.size(116.dp)) {
+                                            CoverArtBox(
+                                                artUrl = repository.artUrl(d.album.artHash, full = true),
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                            if (albumIsHiRes) {
+                                                HiResAudioBadge(
+                                                    height = 28.dp,
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(10.dp),
+                                                )
+                                            }
+                                        }
                                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Text(
                                                 text = d.album.title,
@@ -1153,20 +1165,12 @@ fun AlbumDetailScreen(
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                d.album.year?.let {
-                                                    Text(
-                                                        text = it.toString(),
-                                                        style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    )
-                                                }
-                                                if (d.album.isHiResAlbum() || d.tracks.any { it.isHiRes() }) {
-                                                    HiResAudioBadge(height = 26.dp)
-                                                }
+                                            d.album.year?.let {
+                                                Text(
+                                                    text = it.toString(),
+                                                    style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
                                             }
                                         }
                                     }

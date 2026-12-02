@@ -218,6 +218,7 @@ fun NowPlayingSheet(
                             durationMs = durationMs,
                             playCornerRadius = playCornerRadius,
                             showLyrics = showLyrics,
+                            showVinyl = showVinyl,
                             onToggleLyrics = { showLyrics = it },
                             onOpenSignalPath = { showSignalPath = true },
                             onOpenDsp = { showDsp = true },
@@ -280,6 +281,7 @@ fun NowPlayingSheet(
                         durationMs = durationMs,
                         playCornerRadius = playCornerRadius,
                         showLyrics = showLyrics,
+                        showVinyl = showVinyl,
                         onToggleLyrics = { showLyrics = it },
                         onOpenSignalPath = { showSignalPath = true },
                         onOpenDsp = { showDsp = true },
@@ -425,6 +427,7 @@ private fun StageContent(
             isPlaying = playback.isPlaying,
             progress = sliderFraction,
             showVinyl = showVinyl,
+            isHiRes = track.isHiRes(),
             albumTitle = track.album,
             durationMs = durationMs,
             onSeekFraction = { fraction ->
@@ -444,6 +447,7 @@ private fun NowPlayingControlsPanel(
     durationMs: Long,
     playCornerRadius: Dp,
     showLyrics: Boolean,
+    showVinyl: Boolean,
     onToggleLyrics: (Boolean) -> Unit,
     onOpenSignalPath: () -> Unit,
     onOpenDsp: () -> Unit,
@@ -553,7 +557,7 @@ private fun NowPlayingControlsPanel(
                 ),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             )
-            if (track.isHiRes()) {
+            if (track.isHiRes() && (showVinyl || showLyrics)) {
                 HiResAudioBadge(height = 24.dp)
             }
             if (playback.sleepTimer.isActive) {
