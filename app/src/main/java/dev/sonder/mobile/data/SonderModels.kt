@@ -85,7 +85,12 @@ fun isHiResAudio(
     isDsd: Boolean = false,
 ): Boolean {
     if (isDsd) return true
-    if (format.equals("dsf", ignoreCase = true) || format.equals("dff", ignoreCase = true)) return true
+    if (format.equals("dsf", ignoreCase = true) ||
+        format.equals("dff", ignoreCase = true) ||
+        format.equals("dsd", ignoreCase = true)
+    ) {
+        return true
+    }
     return (bitDepth ?: 0) > 16 || sampleRate > 48_000
 }
 

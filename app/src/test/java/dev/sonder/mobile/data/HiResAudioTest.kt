@@ -27,6 +27,7 @@ class HiResAudioTest {
         assertTrue(isHiResAudio(sampleRate = 2_822_400, bitDepth = 1, format = "dsf", isDsd = true))
         assertTrue(isHiResAudio(sampleRate = 44_100, bitDepth = null, format = "dsf", isDsd = false))
         assertTrue(isHiResAudio(sampleRate = 44_100, bitDepth = null, format = "DFF", isDsd = false))
+        assertTrue(isHiResAudio(sampleRate = 44_100, bitDepth = null, format = "dsd", isDsd = false))
     }
 
     @Test
