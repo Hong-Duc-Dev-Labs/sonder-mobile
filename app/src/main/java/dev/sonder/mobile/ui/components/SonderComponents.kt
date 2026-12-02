@@ -1,6 +1,6 @@
 package dev.sonder.mobile.ui.components
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -44,20 +42,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.PlatformTextStyle
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -495,118 +486,17 @@ fun computeBottomContentPadding(
 }
 
 /**
- * Classic JAS Hi-Res AUDIO two-tone badge:
- * - Compact vertical rectangle (5:6 width-to-height ratio, default 30dp tall)
- * - Thin gold outer border (#E5B800) around a pure black inner frame
- * - Top ~55% warm gold/amber (#ECC114) with subtle curved lower boundary & black bold "Hi-Res"
- * - Bottom ~45% pure black (#000000) with gold uppercase "AUDIO"
+ * Classic JAS Hi-Res AUDIO badge rendered from the bundled 447×447 `ic_hires_audio` asset.
  */
 @Composable
 fun HiResAudioBadge(
     modifier: Modifier = Modifier,
     height: Dp = 30.dp,
 ) {
-    val width = height * (5f / 6f)
-    val badgeDescription = stringResource(R.string.hi_res_audio_badge)
-    val density = LocalDensity.current
-    val hiResFontSize = with(density) { (height * 0.22f).toSp() }
-    val audioFontSize = with(density) { (height * 0.16f).toSp() }
-    val audioLetterSpacing = with(density) { (height * 0.02f).toSp() }
-    val hiResLetterSpacing = with(density) { (-height * 0.008f).toSp() }
-
-    val goldBorder = Color(0xFFE5B800)
-    val goldFill = Color(0xFFECC114)
-    val goldText = Color(0xFFD9A700)
-    val black = Color(0xFF000000)
-
-    Box(
-        modifier = modifier
-            .size(width = width, height = height)
-            .semantics { contentDescription = badgeDescription },
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val borderPx = 1.dp.toPx().coerceAtLeast(1f)
-            val cornerPx = 1.5.dp.toPx()
-            val innerLeft = borderPx
-            val innerTop = borderPx
-            val innerWidth = (size.width - borderPx * 2f).coerceAtLeast(1f)
-            val innerHeight = (size.height - borderPx * 2f).coerceAtLeast(1f)
-
-            drawRoundRect(
-                color = goldBorder,
-                topLeft = Offset.Zero,
-                size = size,
-                cornerRadius = CornerRadius(cornerPx, cornerPx),
-            )
-            drawRect(
-                color = black,
-                topLeft = Offset(innerLeft, innerTop),
-                size = Size(innerWidth, innerHeight),
-            )
-
-            val splitY = innerTop + innerHeight * 0.54f
-            val curveDip = innerHeight * 0.04f
-            val topPath = Path().apply {
-                moveTo(innerLeft, innerTop)
-                lineTo(innerLeft + innerWidth, innerTop)
-                lineTo(innerLeft + innerWidth, splitY)
-                quadraticTo(
-                    innerLeft + innerWidth / 2f,
-                    splitY + curveDip,
-                    innerLeft,
-                    splitY,
-                )
-                close()
-            }
-            drawPath(path = topPath, color = goldFill)
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(1.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                modifier = Modifier
-                    .weight(0.56f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                BasicText(
-                    text = "Hi-Res",
-                    style = TextStyle(
-                        color = black,
-                        fontSize = hiResFontSize,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontFamily = FontFamily.SansSerif,
-                        letterSpacing = hiResLetterSpacing,
-                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    ),
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .weight(0.44f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                BasicText(
-                    text = "AUDIO",
-                    style = TextStyle(
-                        color = goldText,
-                        fontSize = audioFontSize,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.SansSerif,
-                        letterSpacing = audioLetterSpacing,
-                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    ),
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
-    }
+    Image(
+        painter = painterResource(id = R.drawable.ic_hires_audio),
+        contentDescription = stringResource(R.string.hi_res_audio_badge),
+        contentScale = ContentScale.Fit,
+        modifier = modifier.size(height),
+    )
 }
