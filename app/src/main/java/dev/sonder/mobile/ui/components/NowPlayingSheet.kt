@@ -88,7 +88,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import dev.sonder.mobile.ui.theme.SonderMotion
-import dev.sonder.mobile.ui.theme.sonderSharedElement
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -509,10 +508,6 @@ private fun StageContent(
                 onSeekFraction = { fraction ->
                     backend.seekTo((fraction * durationMs).toLong())
                 },
-                artModifier = Modifier.sonderSharedElement(
-                    key = "now_playing_art_${track.id}",
-                    zIndexInOverlay = 1f,
-                ),
             )
         }
     }
