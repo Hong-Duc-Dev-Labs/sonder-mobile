@@ -51,6 +51,12 @@ class HiResAudioTest {
 
         val dsdTrack = cdTrack.copy(format = "dsf", sampleRate = 2_822_400, bitDepth = 1, isDsd = true)
         assertTrue(dsdTrack.isHiRes())
+
+        // Nullable server isHiRes override: honors explicit true/false and falls back when null
+        assertTrue(cdTrack.copy(isHiRes = true).isHiRes())
+        assertFalse(hiResTrack.copy(isHiRes = false).isHiRes())
+        assertFalse(dsdTrack.copy(isHiRes = false).isHiRes())
+        assertTrue(hiResTrack.copy(isHiRes = null).isHiRes())
     }
 
     @Test

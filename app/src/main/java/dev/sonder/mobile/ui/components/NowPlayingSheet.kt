@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -79,6 +81,7 @@ import dev.sonder.mobile.R
 import dev.sonder.mobile.data.LibraryRepository
 import dev.sonder.mobile.data.NowPlayingStyle
 import dev.sonder.mobile.data.TrackDto
+import dev.sonder.mobile.data.isHiRes
 import dev.sonder.mobile.playback.DspSettings
 import dev.sonder.mobile.playback.PlaybackBackend
 import dev.sonder.mobile.playback.PlaybackState
@@ -431,6 +434,7 @@ private fun StageContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NowPlayingControlsPanel(
     track: TrackDto,
@@ -520,10 +524,11 @@ private fun NowPlayingControlsPanel(
             val depth = track.bitDepth?.let { "${it}-bit" } ?: "PCM"
             "${track.format.uppercase()} · $depth / ${formatRate(track.sampleRate)}"
         }
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             AssistChip(
                 onClick = onOpenSignalPath,
@@ -548,6 +553,9 @@ private fun NowPlayingControlsPanel(
                 ),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             )
+            if (track.isHiRes()) {
+                HiResAudioBadge(height = 24.dp)
+            }
             if (playback.sleepTimer.isActive) {
                 val timerLabel = if (playback.sleepTimer.option == SleepTimerOption.EndOfTrack) {
                     stringResource(R.string.sleep_timer_end_of_track_short)

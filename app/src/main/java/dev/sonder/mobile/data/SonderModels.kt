@@ -54,6 +54,7 @@ data class TrackDto(
     val rgTrackPeak: Double? = null,
     val rgAlbumGain: Double? = null,
     val rgAlbumPeak: Double? = null,
+    val isHiRes: Boolean? = null,
 )
 
 @Serializable
@@ -95,7 +96,7 @@ fun isHiResAudio(
 }
 
 fun TrackDto.isHiRes(): Boolean =
-    isHiResAudio(sampleRate = sampleRate, bitDepth = bitDepth, format = format, isDsd = isDsd)
+    isHiRes ?: isHiResAudio(sampleRate = sampleRate, bitDepth = bitDepth, format = format, isDsd = isDsd)
 
 fun AlbumDto.isHiResAlbum(): Boolean =
     isHiRes || isHiResAudio(
