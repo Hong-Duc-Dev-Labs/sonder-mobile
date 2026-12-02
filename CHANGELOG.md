@@ -5,7 +5,17 @@ All notable changes to **Sonder Mobile** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0] - Unreleased
+## [0.1.1] - 2026-12-02
+
+### Added
+- **Hi-Res Audio Badges (`HiResAudioBadge`)**: Added bundled JAS `Hi·Res AUDIO` badge (`ic_hires_audio.jpg`) with hybrid placement across album cards, `ArtistDetailScreen`, `AlbumDetailScreen`, and `NowPlayingSheet` (cover overlay or inline chip in vinyl/lyrics mode).
+- **Hi-Res Detection & Server Override**: Added `isHiResAudio(...)`, `TrackDto.isHiRes` server override, `AlbumDto.isHiResAlbum`, DSD format detection, and `LocalAlbumDao` SQL Hi-Res aggregation without schema migration.
+- **Smooth Running Lyrics**: Added enhanced LRC word-timing parser, `LyricsTiming` interpolation engine, and 60/120fps draw-phase running sweep with spring centering and interlude dots in `LyricStage`.
+
+### Changed
+- **Motion Transitions**: Removed `SharedTransitionLayout` shared-element morph transitions across `MainActivity`, `SonderMotion`, `MiniPlayerBar`, `NowPlayingSheet`, `VinylTurntable`, `HomeScreen`, and `LibraryScreens` while preserving standard `AnimatedVisibility`/`AnimatedContent` transitions and smooth running lyrics.
+
+## [0.1.0] - 2026-12-01
 
 ### Added
 - **Standalone Local Lossless Library**: SAF folder picker and MediaStore scanner indexed in Room (`LocalLibraryDatabase`), with native metadata probing (`probe_audio_fd` / `probe_audio_path`).
