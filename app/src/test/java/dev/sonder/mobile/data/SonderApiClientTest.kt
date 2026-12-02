@@ -97,4 +97,48 @@ class SonderApiClientTest {
         assertEquals(true, art.endsWith("/api/v1/art/0123456789abcdef?size=full"))
         assertNull(api.artUrl(null))
     }
+
+    @Test
+    fun parsesAlbumsWithOptionalHiResFields() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "items": [
+                        {
+                          "id": 1,
+                          "title": "Legacy Server Album",
+                          "artist": "Miles Davis",
+                          "trackCount": 5,
+                          "durationMs": 2000000,
+                          "addedAt": 1700000000
+                        },
+                        {
+                          "id": 2,
+                          "title": "Hi-Res Album",
+                          "artist": "Bill Evans",
+                          "trackCount": 8,
+                          "durationMs": 2500000,
+                          "addedAt": 1700000100,
+                          "isHiRes": true,
+                          "sampleRate": 96000,
+                          "bitDepth": 24,
+                          "format": "flac"
+                        }
+                      ],
+                      "total": 2,
+                      "limit": 50,
+                      "offset": 0
+                    }
+                    """.trimIndent(),
+                ),
+        )
+
+        val page = api.albums(limit = 50, offset = 0)
+        assertEquals(2, page.items.size)
+        assertFalse(page.items[0].isHiResAlbum())
+        assertEquals(true, page.items[1].isHiResAlbum())
+    }
 }

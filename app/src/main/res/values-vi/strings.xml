@@ -30,6 +30,7 @@
     <string name="favorite_unmarked">Chưa yêu thích (chỉ đọc)</string>
     <string name="dsd_unsupported_badge">DSD · Hỗ trợ ở v2</string>
     <string name="dsd_short_badge">DSD (v2)</string>
+    <string name="hi_res_audio_badge">Hi-Res Audio</string>
     <string name="status_bit_perfect">Xuất Bit-Perfect</string>
     <string name="status_lossless">Luồng Lossless</string>
     <string name="status_non_bit_perfect">Qua bộ trộn hệ điều hành</string>

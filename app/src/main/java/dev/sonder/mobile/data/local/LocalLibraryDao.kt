@@ -25,6 +25,7 @@ data class AlbumSummaryTuple(
     val addedAt: Long,
     val trackCount: Int,
     val durationMs: Long,
+    val isHiRes: Boolean,
 )
 
 data class ArtistSummaryTuple(
@@ -60,7 +61,8 @@ interface LocalAlbumDao {
     @Query(
         """
         SELECT a.id, a.title, a.artist, a.year, a.artHash, a.artColorsJson, a.addedAt,
-               COUNT(t.id) AS trackCount, COALESCE(SUM(t.durationMs), 0) AS durationMs
+               COUNT(t.id) AS trackCount, COALESCE(SUM(t.durationMs), 0) AS durationMs,
+               MAX(CASE WHEN t.isDsd = 1 OR LOWER(t.format) IN ('dsf', 'dff') OR COALESCE(t.bitDepth, 0) > 16 OR t.sampleRate > 48000 THEN 1 ELSE 0 END) AS isHiRes
         FROM local_albums a
         INNER JOIN local_tracks t ON t.albumId = a.id
         WHERE a.id = :id
@@ -79,7 +81,8 @@ interface LocalAlbumDao {
     @Query(
         """
         SELECT a.id, a.title, a.artist, a.year, a.artHash, a.artColorsJson, a.addedAt,
-               COUNT(t.id) AS trackCount, COALESCE(SUM(t.durationMs), 0) AS durationMs
+               COUNT(t.id) AS trackCount, COALESCE(SUM(t.durationMs), 0) AS durationMs,
+               MAX(CASE WHEN t.isDsd = 1 OR LOWER(t.format) IN ('dsf', 'dff') OR COALESCE(t.bitDepth, 0) > 16 OR t.sampleRate > 48000 THEN 1 ELSE 0 END) AS isHiRes
         FROM local_albums a
         INNER JOIN local_tracks t ON t.albumId = a.id
         GROUP BY a.id
@@ -102,7 +105,8 @@ interface LocalAlbumDao {
     @Query(
         """
         SELECT a.id, a.title, a.artist, a.year, a.artHash, a.artColorsJson, a.addedAt,
-               COUNT(t.id) AS trackCount, COALESCE(SUM(t.durationMs), 0) AS durationMs
+               COUNT(t.id) AS trackCount, COALESCE(SUM(t.durationMs), 0) AS durationMs,
+               MAX(CASE WHEN t.isDsd = 1 OR LOWER(t.format) IN ('dsf', 'dff') OR COALESCE(t.bitDepth, 0) > 16 OR t.sampleRate > 48000 THEN 1 ELSE 0 END) AS isHiRes
         FROM local_albums a
         INNER JOIN local_tracks t ON t.albumId = a.id
         GROUP BY a.id
@@ -115,7 +119,8 @@ interface LocalAlbumDao {
     @Query(
         """
         SELECT a.id, a.title, a.artist, a.year, a.artHash, a.artColorsJson, a.addedAt,
-               COUNT(t.id) AS trackCount, COALESCE(SUM(t.durationMs), 0) AS durationMs
+               COUNT(t.id) AS trackCount, COALESCE(SUM(t.durationMs), 0) AS durationMs,
+               MAX(CASE WHEN t.isDsd = 1 OR LOWER(t.format) IN ('dsf', 'dff') OR COALESCE(t.bitDepth, 0) > 16 OR t.sampleRate > 48000 THEN 1 ELSE 0 END) AS isHiRes
         FROM local_albums a
         INNER JOIN local_tracks t ON t.albumId = a.id
         WHERE t.lastPlayedAt IS NOT NULL

@@ -96,8 +96,11 @@ import dev.sonder.mobile.data.LibraryRepository
 import dev.sonder.mobile.data.PlaylistDetailDto
 import dev.sonder.mobile.data.PlaylistDto
 import dev.sonder.mobile.data.TrackDto
+import dev.sonder.mobile.data.isHiRes
+import dev.sonder.mobile.data.isHiResAlbum
 import dev.sonder.mobile.data.local.LocalLibraryRepository
 import dev.sonder.mobile.ui.components.DesktopUnavailableEmptyState
+import dev.sonder.mobile.ui.components.HiResAudioBadge
 import dev.sonder.mobile.ui.components.LocalSonderBottomContentPadding
 import dev.sonder.mobile.ui.components.SonderEmptyState
 import dev.sonder.mobile.ui.components.SonderErrorState
@@ -372,19 +375,30 @@ private fun PaginatedAlbumsGrid(
                                     .aspectRatio(1f),
                             )
                             Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = album.title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = album.artist ?: stringResource(R.string.unknown_artist),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = album.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = album.artist ?: stringResource(R.string.unknown_artist),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (album.isHiResAlbum()) {
+                                    HiResAudioBadge(height = 28.dp)
+                                }
+                            }
                         }
                     }
                 }
@@ -1069,11 +1083,20 @@ fun AlbumDetailScreen(
                                     d.album.year?.toString(),
                                     pluralStringResource(R.plurals.track_count, d.tracks.size, d.tracks.size),
                                 ).joinToString(" · ")
-                                Text(
-                                    text = meta,
-                                    style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                val albumIsHiRes = d.album.isHiResAlbum() || d.tracks.any { it.isHiRes() }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = meta,
+                                        style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    if (albumIsHiRes) {
+                                        HiResAudioBadge(height = 26.dp)
+                                    }
+                                }
                                 if (d.tracks.isNotEmpty()) {
                                     FilledTonalButton(onClick = { onPlayTracks(d.tracks, 0) }) {
                                         Icon(Icons.Default.PlayArrow, contentDescription = null)
@@ -1130,12 +1153,20 @@ fun AlbumDetailScreen(
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
-                                            d.album.year?.let {
-                                                Text(
-                                                    text = it.toString(),
-                                                    style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                d.album.year?.let {
+                                                    Text(
+                                                        text = it.toString(),
+                                                        style = SonderFiguresStyle.merge(MaterialTheme.typography.bodySmall),
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                                if (d.album.isHiResAlbum() || d.tracks.any { it.isHiRes() }) {
+                                                    HiResAudioBadge(height = 26.dp)
+                                                }
                                             }
                                         }
                                     }
@@ -1280,6 +1311,11 @@ fun ArtistDetailScreen(
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
                                             }
+                                        },
+                                        trailingContent = if (album.isHiResAlbum()) {
+                                            { HiResAudioBadge(height = 28.dp) }
+                                        } else {
+                                            null
                                         },
                                     )
                                     if (idx < d.albums.lastIndex) {
