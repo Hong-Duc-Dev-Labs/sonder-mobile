@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.BlurOn
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -140,6 +142,7 @@ fun SettingsScreen(
     onDisconnect: () -> Unit,
     onForgetServer: () -> Unit,
     onSelectAudioOutput: (Int?) -> Unit = {},
+    onOpenDacControls: () -> Unit = {},
     usbDirectEnabled: Boolean = playbackState.usbDirectEnabled,
     onToggleUsbDirect: (Boolean) -> Unit = {},
     onRequestUsbPermission: () -> Unit = {},
@@ -520,6 +523,41 @@ fun SettingsScreen(
                             activeOutput = playbackState.activeOutput,
                             onSelectOutput = onSelectAudioOutput,
                         )
+                        SonderGroupedListContainer {
+                            ListItem(
+                                modifier = Modifier.clickable { onOpenDacControls() },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                leadingContent = {
+                                    Icon(
+                                        imageVector = Icons.Default.Tune,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                    )
+                                },
+                                headlineContent = {
+                                    Text(
+                                        text = stringResource(R.string.dac_settings_row_title),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                },
+                                supportingContent = {
+                                    Text(
+                                        text = usbDac?.let {
+                                            stringResource(R.string.dac_settings_row_subtitle_detected, it.name)
+                                        } ?: stringResource(R.string.dac_settings_row_subtitle_default),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                },
+                                trailingContent = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                },
+                            )
+                        }
                         SonderGroupedListContainer {
                             ListItem(
                                 modifier = Modifier.clickable { showDspSheet = true },
