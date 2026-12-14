@@ -239,9 +239,25 @@ class DacProtocolCodecTest {
 
         assertEquals(2, transport.requests.size)
         assertEquals(0, DacBytePack.getI16Le(transport.requests[0], 7))
-        val shapeWord = DacBytePack.getU16Le(transport.requests[1], 7)
+        // Q must stay valid for a bypassed band: KT firmware can trip on a zero-Q register.
+        assertEquals(1_000, DacBytePack.getU16Le(transport.requests[1], 7))
+        // The shape register carries Q in its low word and the topology/enable word next.
+        val shapeWord = DacBytePack.getU16Le(transport.requests[1], 9)
         assertEquals(0, shapeWord and 0x08)
         assertEquals(DacFilterType.PEAK.ktCode, shapeWord and 0x07)
+    }
+
+    @Test
+    fun ktDisabledBandClampsOutOfRangeQ() = runTest {
+        val transport = FakeDacTransport { ByteArray(20).apply { this[0] = 0x4B } }
+        val driver = KtDacDriver(isSixBand = true)
+
+        driver.writeBand(transport, testKtSixBandProfile, band.copy(enabled = false, q = 0.01), 0.0)
+        assertEquals(250, DacBytePack.getU16Le(transport.requests[1], 7))
+
+        transport.requests.clear()
+        driver.writeBand(transport, testKtSixBandProfile, band.copy(enabled = false, q = 40.0), 0.0)
+        assertEquals(16_000, DacBytePack.getU16Le(transport.requests[1], 7))
     }
 
     @Test

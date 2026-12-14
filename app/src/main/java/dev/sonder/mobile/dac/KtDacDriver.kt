@@ -132,7 +132,9 @@ class KtDacDriver(private val isSixBand: Boolean = false) : DacDriver {
         if (sendWriteRegister(transport, buildWriteRegister(register, gainRaw, frequencyRaw)) == null) {
             return false
         }
-        val qRaw = if (enabled) (band.q * 1000.0).roundToInt().coerceIn(250, 16_000) else 0
+        // Q stays clamped and non-zero even for a bypassed band: some KT firmware trips on a
+        // zero-Q register pair before it evaluates the enable bit.
+        val qRaw = (band.q * 1000.0).roundToInt().coerceIn(250, 16_000)
         val shapeWord = (band.filterType.ktCode and 0x07) or (if (enabled) ENABLE_BIT else 0)
         return sendWriteRegister(transport, buildWriteRegister(register + 1, qRaw, shapeWord)) != null
     }

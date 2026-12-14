@@ -306,9 +306,14 @@ class DacControlsController(context: Context) {
             return
         }
 
-        val deviceState = guarded { driver.readState(transport, profile) }
-        if (deviceState == null) {
+        // The transport is not in activeTransport yet, so every failure path below must close it.
+        val deviceState = try {
+            driver.readState(transport, profile)
+        } catch (failure: Throwable) {
             withContext(NonCancellable + Dispatchers.IO) { transport.close() }
+            if (failure is CancellationException) throw failure
+            if (failure !is Exception) throw failure
+            Log.w(TAG, "DAC readState failed: ${failure.message}")
             _state.value = DacControlsState.connecting(descriptor, profile).copy(
                 status = DacConnectionStatus.Error,
                 busy = false,
