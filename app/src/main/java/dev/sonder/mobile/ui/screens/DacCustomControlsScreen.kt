@@ -67,6 +67,7 @@ import dev.sonder.mobile.dac.DacControlsController
 import dev.sonder.mobile.dac.DacControlsUiState
 import dev.sonder.mobile.dac.DacEqBand
 import dev.sonder.mobile.dac.DacNamedOption
+import dev.sonder.mobile.dac.DacUnsupportedFeature
 import dev.sonder.mobile.playback.DspSettings
 import dev.sonder.mobile.ui.components.LocalSonderBottomContentPadding
 import dev.sonder.mobile.ui.components.SonderContainedLoadingIndicator
@@ -76,6 +77,8 @@ import dev.sonder.mobile.ui.components.SonderGroupedListContainer
 import dev.sonder.mobile.ui.components.SonderLoadingState
 import dev.sonder.mobile.ui.theme.SonderFiguresStyle
 import java.util.Locale
+import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
@@ -150,11 +153,6 @@ fun DacCustomControlsScreen(
                     )
                 }
             },
-            actions = {
-                if (state.status == DacConnectionStatus.Ready && state.busy) {
-                    SonderContainedLoadingIndicator(modifier = Modifier.size(32.dp))
-                }
-            },
             scrollBehavior = scrollBehavior,
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = Color.Transparent,
@@ -186,7 +184,11 @@ fun DacCustomControlsScreen(
                     label = stringResource(R.string.dac_status_connecting),
                 )
                 DacConnectionStatus.Error, DacConnectionStatus.Disconnected -> Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 840.dp)
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     DacDeviceCard(state = state)
                     SonderErrorState(
@@ -236,6 +238,9 @@ private fun DacPermissionContent(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         DacDeviceCard(state = state)
+        if (state.error != null) {
+            DacStatusBanner(message = state.error, isError = true)
+        }
         SonderGroupedListContainer {
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -418,6 +423,7 @@ private fun DacReadyContent(
     onResetRequested: () -> Unit,
 ) {
     val capabilities = state.capabilities ?: return
+    val context = LocalContext.current
     var selectedBandIndex by remember(state.profile?.id, state.bands.size) { mutableIntStateOf(0) }
     val selected = state.bands.getOrNull(selectedBandIndex) ?: state.bands.firstOrNull()
 
@@ -559,59 +565,63 @@ private fun DacReadyContent(
             }
         }
 
-        item {
-            SonderGroupedListContainer {
-                ListItem(
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Default.Memory,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
+        val hasOptions = capabilities.hasDacFilter || capabilities.hasWorkMode ||
+            capabilities.hasOutputMode || capabilities.hasLedControl
+        if (hasOptions) {
+            item {
+                SonderGroupedListContainer {
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        leadingContent = {
+                            Icon(
+                                imageVector = Icons.Default.Memory,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                            )
+                        },
+                        headlineContent = {
+                            Text(
+                                text = stringResource(R.string.dac_section_options),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        },
+                    )
+                    if (capabilities.hasDacFilter) {
+                        DacOptionChips(
+                            title = stringResource(R.string.dac_option_dac_filter),
+                            options = capabilities.dacFilterOptions,
+                            selectedId = state.dacFilterIndex,
+                            enabled = state.isInteractive,
+                            onSelect = controller::setDacFilter,
                         )
-                    },
-                    headlineContent = {
-                        Text(
-                            text = stringResource(R.string.dac_section_options),
-                            style = MaterialTheme.typography.bodyLarge,
+                    }
+                    if (capabilities.hasWorkMode) {
+                        DacOptionChips(
+                            title = stringResource(R.string.dac_option_gain_level),
+                            options = capabilities.workModeOptions,
+                            selectedId = state.workModeIndex,
+                            enabled = state.isInteractive,
+                            onSelect = controller::setWorkMode,
                         )
-                    },
-                )
-                if (capabilities.hasDacFilter) {
-                    DacOptionChips(
-                        title = stringResource(R.string.dac_option_dac_filter),
-                        options = capabilities.dacFilterOptions,
-                        selectedId = state.dacFilterIndex,
-                        enabled = state.isInteractive,
-                        onSelect = controller::setDacFilter,
-                    )
-                }
-                if (capabilities.hasWorkMode) {
-                    DacOptionChips(
-                        title = stringResource(R.string.dac_option_gain_level),
-                        options = capabilities.workModeOptions,
-                        selectedId = state.workModeIndex,
-                        enabled = state.isInteractive,
-                        onSelect = controller::setWorkMode,
-                    )
-                }
-                if (capabilities.hasOutputMode) {
-                    DacOptionChips(
-                        title = stringResource(R.string.dac_option_amp_class),
-                        options = capabilities.outputModeOptions,
-                        selectedId = state.outputModeIndex,
-                        enabled = state.isInteractive,
-                        onSelect = controller::setOutputMode,
-                    )
-                }
-                if (capabilities.hasLedControl) {
-                    DacOptionChips(
-                        title = stringResource(R.string.dac_option_led),
-                        options = capabilities.ledOptions,
-                        selectedId = state.ledMode,
-                        enabled = state.isInteractive,
-                        onSelect = controller::setLedMode,
-                    )
+                    }
+                    if (capabilities.hasOutputMode) {
+                        DacOptionChips(
+                            title = stringResource(R.string.dac_option_amp_class),
+                            options = capabilities.outputModeOptions,
+                            selectedId = state.outputModeIndex,
+                            enabled = state.isInteractive,
+                            onSelect = controller::setOutputMode,
+                        )
+                    }
+                    if (capabilities.hasLedControl) {
+                        DacOptionChips(
+                            title = stringResource(R.string.dac_option_led),
+                            options = capabilities.ledOptions,
+                            selectedId = state.ledMode,
+                            enabled = state.isInteractive,
+                            onSelect = controller::setLedMode,
+                        )
+                    }
                 }
             }
         }
@@ -697,7 +707,9 @@ private fun DacReadyContent(
                         trailingContent = {
                             FilledTonalButton(
                                 onClick = controller::saveToFlash,
-                                enabled = state.isInteractive,
+                                // Flashing the DAC RAM while edits are unapplied would persist the
+                                // previous curve; Apply first, then Save.
+                                enabled = state.isInteractive && !state.dirty,
                             ) {
                                 Text(stringResource(R.string.dac_action_save_flash))
                             }
@@ -707,8 +719,8 @@ private fun DacReadyContent(
             }
         }
 
-        val unsupported = capabilities.unsupportedFeatures()
-        if (unsupported.isNotEmpty()) {
+        val unsupportedFeatures = capabilities.unsupportedFeatures()
+        if (unsupportedFeatures.isNotEmpty()) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
@@ -717,7 +729,9 @@ private fun DacReadyContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        text = unsupported.joinToString(" · "),
+                        text = unsupportedFeatures.joinToString(" · ") {
+                            context.getString(it.labelRes())
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -788,9 +802,11 @@ private fun DacBandEditor(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Slider(
-            value = band.frequencyHz.toFloat(),
-            onValueChange = { onUpdate(band.copy(frequencyHz = it.roundToInt())) },
-            valueRange = 20f..20_000f,
+            value = band.frequencyPosition(),
+            onValueChange = { position ->
+                onUpdate(band.copy(frequencyHz = frequencyFromPosition(position)))
+            },
+            valueRange = 0f..1f,
             enabled = enabled,
         )
         Text(
@@ -898,9 +914,37 @@ private fun DacStatusBanner(message: String, isError: Boolean) {
 
 private fun formatDb(value: Double): String = String.format(Locale.getDefault(), "%.1f", value)
 
+/** 20 Hz..20 kHz on a log track, matching the band spacing of [flatDacBands]. */
+private fun DacEqBand.frequencyPosition(): Float {
+    val clamped = frequencyHz.coerceIn(MIN_FREQUENCY_HZ, MAX_FREQUENCY_HZ).toDouble()
+    val ratio = clamped / MIN_FREQUENCY_HZ.toDouble()
+    return (ln(ratio) / ln(FREQUENCY_SPAN)).toFloat().coerceIn(0f, 1f)
+}
+
+private fun frequencyFromPosition(position: Float): Int =
+    (MIN_FREQUENCY_HZ * FREQUENCY_SPAN.pow(position.toDouble()))
+        .roundToInt()
+        .coerceIn(MIN_FREQUENCY_HZ, MAX_FREQUENCY_HZ)
+
+private const val MIN_FREQUENCY_HZ = 20
+private const val MAX_FREQUENCY_HZ = 20_000
+
+/** MAX / MIN = 1000 decades-fold; 20 Hz * 1000 = 20 kHz. */
+private const val FREQUENCY_SPAN = 1000.0
+
+private fun DacUnsupportedFeature.labelRes(): Int = when (this) {
+    DacUnsupportedFeature.DacFilter -> R.string.dac_option_dac_filter
+    DacUnsupportedFeature.GainLevel -> R.string.dac_option_gain_level
+    DacUnsupportedFeature.AmpClass -> R.string.dac_option_amp_class
+    DacUnsupportedFeature.LedMode -> R.string.dac_option_led
+    DacUnsupportedFeature.Volume -> R.string.dac_unsupported_volume
+    DacUnsupportedFeature.ChannelBalance -> R.string.dac_unsupported_balance
+}
+
 @Composable
 private fun formatBalance(balance: Int): String = when {
     balance == 0 -> stringResource(R.string.dac_balance_center)
-    balance > 0 -> stringResource(R.string.dac_balance_left, balance)
-    else -> stringResource(R.string.dac_balance_right, -balance)
+    // Positive balance attenuates the LEFT channel, shifting the image right, and vice versa.
+    balance > 0 -> stringResource(R.string.dac_balance_right, balance)
+    else -> stringResource(R.string.dac_balance_left, -balance)
 }

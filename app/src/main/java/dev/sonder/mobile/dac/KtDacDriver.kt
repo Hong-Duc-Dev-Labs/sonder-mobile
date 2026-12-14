@@ -48,12 +48,18 @@ class KtDacDriver(private val isSixBand: Boolean = false) : DacDriver {
         transport.drainInput()
         val sixBand = isSixBandProfile(profile)
         val presetReply = readRegister(transport, if (sixBand) REG_PRESET_KT0231H else REG_PRESET_KT02H20)
-        val presetId = presetReply?.getOrNull(7)?.toInt()?.and(0xFF) ?: 0
+        // Fail on the first probe: the KT registers are only trustworthy once this one answers.
+        if (!isValidReply(presetReply)) {
+            throw DacProtocolException("KT: preset register got no reply from ${profile.displayName}")
+        }
+        val presetId = presetReply!!.getOrNull(7)?.toInt()?.and(0xFF) ?: 0
+        var validReplies = 1
+        var validBandReplies = 0
 
         val gainReply = readRegister(
             transport,
             if (sixBand) REG_KT0231H_DAC_GAIN else REG_KT02H20_DAC_PGA,
-        )
+        ).takeIf { isValidReply(it) }.also { if (it != null) validReplies++ }
         val globalGainDb = if (gainReply != null && gainReply.size >= 9) {
             val raw = DacBytePack.getI16Le(gainReply, 7)
             if (sixBand) {
@@ -71,20 +77,23 @@ class KtDacDriver(private val isSixBand: Boolean = false) : DacDriver {
         val bands = fallbackBands.mapIndexed { index, fallback ->
             val gainReplyBand = readRegister(transport, baseRegister + index * 2)
             val shapeReply = readRegister(transport, baseRegister + index * 2 + 1)
-            if (gainReplyBand != null && gainReplyBand.size >= 11 &&
-                shapeReply != null && shapeReply.size >= 11
+            if (isValidReply(gainReplyBand) && gainReplyBand!!.size >= 11 &&
+                isValidReply(shapeReply) && shapeReply!!.size >= 11
             ) {
+                validBandReplies++
                 val gainRaw = DacBytePack.getI16Le(gainReplyBand, 7)
                 val rawFrequency = DacBytePack.getU16Le(gainReplyBand, 9)
                 val frequency = if (compensate2X) rawFrequency * 2 else rawFrequency
                 val qRaw = DacBytePack.getU16Le(shapeReply, 7)
-                val typeCode = shapeReply[9].toInt() and 0x07
-                if (frequency in 10..24_000 && qRaw > 0) {
+                val shapeByte = shapeReply[9].toInt() and 0xFF
+                val enabled = (shapeByte and ENABLE_BIT) != 0
+                if (frequency in 10..24_000) {
                     fallback.copy(
                         frequencyHz = frequency,
-                        gainDb = (gainRaw / 10.0).coerceIn(-12.0, 12.0),
-                        q = (qRaw / 1000.0).coerceIn(0.25, 16.0),
-                        filterType = DacFilterType.fromKtCode(typeCode),
+                        gainDb = if (enabled) (gainRaw / 10.0).coerceIn(-12.0, 12.0) else 0.0,
+                        q = if (qRaw > 0) (qRaw / 1000.0).coerceIn(0.25, 16.0) else fallback.q,
+                        filterType = DacFilterType.fromKtCode(shapeByte and 0x07),
+                        enabled = enabled,
                     )
                 } else {
                     fallback
@@ -92,6 +101,11 @@ class KtDacDriver(private val isSixBand: Boolean = false) : DacDriver {
             } else {
                 fallback
             }
+        }
+        if (validReplies < 2 || validBandReplies == 0) {
+            throw DacProtocolException(
+                "KT: ${profile.displayName} answered $validReplies register(s), $validBandReplies band(s)",
+            )
         }
 
         return DacDeviceState(
@@ -110,13 +124,16 @@ class KtDacDriver(private val isSixBand: Boolean = false) : DacDriver {
         val sixBand = isSixBandProfile(profile)
         val baseRegister = if (sixBand) BASE_REGISTER_KT0231H else BASE_REGISTER_KT02H20
         val register = baseRegister + band.index.coerceIn(0, bandCount - 1) * 2
-        val gainRaw = (band.gainDb * 10.0).roundToInt()
+        // A disabled band is bypassed on the chip: zero gain and no enable bit, so it reads back
+        // as off instead of silently keeping its old boost.
+        val enabled = band.enabled
+        val gainRaw = if (enabled) (band.gainDb * 10.0).roundToInt() else 0
         val frequencyRaw = if (usesCompensate2X(profile)) band.frequencyHz / 2 else band.frequencyHz
         if (sendWriteRegister(transport, buildWriteRegister(register, gainRaw, frequencyRaw)) == null) {
             return false
         }
-        val qRaw = (band.q * 1000.0).roundToInt().coerceIn(250, 16_000)
-        val shapeWord = (band.filterType.ktCode and 0x07) or 0x08
+        val qRaw = if (enabled) (band.q * 1000.0).roundToInt().coerceIn(250, 16_000) else 0
+        val shapeWord = (band.filterType.ktCode and 0x07) or (if (enabled) ENABLE_BIT else 0)
         return sendWriteRegister(transport, buildWriteRegister(register + 1, qRaw, shapeWord)) != null
     }
 
@@ -135,8 +152,7 @@ class KtDacDriver(private val isSixBand: Boolean = false) : DacDriver {
         if (!refreshEqRam(transport, profile)) return false
         val sixBand = isSixBandProfile(profile)
         val presetRegister = if (sixBand) REG_PRESET_KT0231H else REG_PRESET_KT02H20
-        sendWriteRegister(transport, buildWriteRegister(presetRegister, 0, 0))
-        return true
+        return sendWriteRegister(transport, buildWriteRegister(presetRegister, 0, 0)) != null
     }
 
     override suspend fun resetEq(transport: DacTransport, profile: DacProfile): Boolean {
@@ -147,7 +163,7 @@ class KtDacDriver(private val isSixBand: Boolean = false) : DacDriver {
     }
 
     override suspend fun saveToFlash(transport: DacTransport, profile: DacProfile): Boolean {
-        refreshEqRam(transport, profile)
+        if (!refreshEqRam(transport, profile)) return false
         delay(20)
         val packet = ByteArray(PACKET_SIZE)
         packet[0] = REPORT_ID.toByte()
@@ -195,6 +211,9 @@ class KtDacDriver(private val isSixBand: Boolean = false) : DacDriver {
         return packet
     }
 
+    private fun isValidReply(reply: ByteArray?): Boolean =
+        reply != null && reply.size >= 11 && (reply[0].toInt() and 0xFF) == REPORT_ID
+
     private fun isSixBandProfile(profile: DacProfile): Boolean =
         profile.schemeNo == "19" || profile.schemeNo == "23" || isSixBand
 
@@ -218,6 +237,7 @@ class KtDacDriver(private val isSixBand: Boolean = false) : DacDriver {
         const val REPORT_ID = 0x4B
         private const val PACKET_SIZE = 11
         private const val REPLY_SIZE = 20
+        private const val ENABLE_BIT = 0x08
 
         private const val REG_PRESET_KT02H20 = 2
         private const val REG_PRESET_KT0231H = 22

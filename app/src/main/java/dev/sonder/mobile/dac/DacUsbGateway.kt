@@ -11,9 +11,11 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -69,8 +71,14 @@ internal class UsbHidDacTransport(
             runCatching {
                 val reportId = data.firstOrNull()?.toInt()?.and(0xFF) ?: 0
                 lastReportId = reportId
-                val targetSize = maxOf(reportSize, outEndpoint?.maxPacketSize ?: 0, data.size)
-                val frame = if (data.size == targetSize) data else data.copyOf(targetSize)
+                // Interrupt OUT transfers need a full report; EP0 SET_REPORT must keep the exact
+                // driver packet length or firmware that validates the report size STALLs.
+                val frame = if (outEndpoint != null) {
+                    val targetSize = maxOf(reportSize, outEndpoint.maxPacketSize, data.size)
+                    if (data.size == targetSize) data else data.copyOf(targetSize)
+                } else {
+                    data
+                }
                 val written = if (outEndpoint != null) {
                     connection.bulkTransfer(outEndpoint, frame, frame.size, timeoutMs)
                 } else {
@@ -119,11 +127,22 @@ internal class UsbHidDacTransport(
         }
     }
 
-    override fun close() {
-        if (!open) return
-        open = false
-        usbInterface?.let { runCatching { connection.releaseInterface(it) } }
-        runCatching { connection.close() }
+    /**
+     * Closes the interface and device connection while holding the IO mutex, so a transfer can
+     * never be in flight on a released fd. Runs uncancellably: cleanup must finish even when the
+     * caller's scope is being torn down.
+     */
+    override suspend fun close() {
+        withContext(NonCancellable) {
+            ioMutex.withLock {
+                if (!open) return@withLock
+                open = false
+                withContext(Dispatchers.IO) {
+                    usbInterface?.let { runCatching { connection.releaseInterface(it) } }
+                    runCatching { connection.close() }
+                }
+            }
+        }
     }
 
     companion object {
@@ -152,11 +171,17 @@ internal class UsbHidDacTransport(
                 .filter { it.interfaceClass == UsbConstants.USB_CLASS_HID }
 
             val ranked = hidInterfaces
-                .map { intf ->
+                .mapNotNull { intf ->
                     val endpoints = interruptEndpoints(intf)
                     val summary = runCatching {
                         readReportDescriptor(connection, intf.id)?.let(HidReportDescriptor::scan)
                     }.getOrNull()
+                    // Consumer-control interfaces carry inline media/volume keys wired to usbhid.
+                    // Claiming one detaches the kernel driver from the user's buttons and would
+                    // send 0x4B DSP frames to a device that does not understand them.
+                    val consumerOnly = summary?.hasConsumerPage == true && summary.hasVendorPage != true
+                    if (consumerOnly) return@mapNotNull null
+
                     val endpointScore = when {
                         endpoints.first != null && endpoints.second != null -> 4
                         endpoints.first != null -> 2
@@ -165,7 +190,6 @@ internal class UsbHidDacTransport(
                     }
                     val descriptorScore = when {
                         summary?.hasVendorPage == true -> 20
-                        summary?.hasConsumerPage == true -> -20
                         summary != null -> 5
                         else -> 0
                     }
@@ -195,7 +219,7 @@ internal class UsbHidDacTransport(
                 )
             }
 
-            val fallbackInterface = hidInterfaces.firstOrNull()
+            val fallbackInterface = ranked.firstOrNull()?.intf
             if (fallbackInterface != null) {
                 Log.i(TAG, "Falling back to EP0 HID reports on interface ${fallbackInterface.id}")
                 return UsbHidDacTransport(
@@ -295,7 +319,11 @@ class DacUsbGateway(private val context: Context) {
             override fun onReceive(receiverContext: Context?, intent: Intent?) {
                 when (intent?.action) {
                     ACTION_DAC_PERMISSION -> {
-                        val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
+                        val extra = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
+                        // Android 12+ may withhold the extra (immutable PendingIntent), so the
+                        // authoritative answer is whether the manager grants access right now.
+                        val device = intent.usbDeviceExtra() ?: findDacDevice()
+                        val granted = extra || device?.let(::hasPermission) == true
                         permissionCallback?.invoke(granted)
                     }
                     UsbManager.ACTION_USB_DEVICE_ATTACHED,
@@ -321,10 +349,19 @@ class DacUsbGateway(private val context: Context) {
         permissionCallback = null
     }
 
-    fun findDacDevice(): UsbDevice? = usbManager
-        ?.deviceList
-        ?.values
-        ?.firstOrNull(::hasAudioInterface)
+    /**
+     * Prefers composite audio+HID devices: a hub or USB microphone can expose a UAC interface
+     * too, and picking whichever came first in the device map shadowed the actual dongle.
+     */
+    fun findDacDevice(): UsbDevice? {
+        val audioDevices = usbManager
+            ?.deviceList
+            ?.values
+            ?.filter(::hasAudioInterface)
+            ?: return null
+        return audioDevices.firstOrNull(::hasHidInterface)
+            ?: audioDevices.minByOrNull { it.deviceId }
+    }
 
     fun hasPermission(device: UsbDevice): Boolean = usbManager?.hasPermission(device) == true
 
@@ -335,11 +372,17 @@ class DacUsbGateway(private val context: Context) {
             return true
         }
         val intent = Intent(ACTION_DAC_PERMISSION).setPackage(context.packageName)
+        // FLAG_MUTABLE is required on Android 12+ so UsbManager can attach its result extras.
+        val immutableFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PendingIntent.FLAG_MUTABLE
+        } else {
+            PendingIntent.FLAG_IMMUTABLE
+        }
         val pending = PendingIntent.getBroadcast(
             context,
             device.deviceId,
             intent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            immutableFlag or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         manager.requestPermission(device, pending)
         return true
@@ -367,6 +410,13 @@ class DacUsbGateway(private val context: Context) {
         return UsbHidDacTransport.open(manager, device, reportSize)
     }
 
+    private fun hasHidInterface(device: UsbDevice): Boolean {
+        for (index in 0 until device.interfaceCount) {
+            if (device.getInterface(index).interfaceClass == UsbConstants.USB_CLASS_HID) return true
+        }
+        return false
+    }
+
     private fun hasAudioInterface(device: UsbDevice): Boolean {
         if (device.deviceClass == UsbConstants.USB_CLASS_AUDIO) return true
         for (index in 0 until device.interfaceCount) {
@@ -378,4 +428,11 @@ class DacUsbGateway(private val context: Context) {
     companion object {
         private const val ACTION_DAC_PERMISSION = "dev.sonder.mobile.DAC_USB_PERMISSION"
     }
+}
+
+@Suppress("DEPRECATION")
+private fun Intent.usbDeviceExtra(): UsbDevice? = if (Build.VERSION.SDK_INT >= 33) {
+    getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+} else {
+    getParcelableExtra(UsbManager.EXTRA_DEVICE)
 }

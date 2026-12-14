@@ -57,9 +57,19 @@ class CbDacDriver : DacDriver {
     override suspend fun readState(transport: DacTransport, profile: DacProfile): DacDeviceState {
         transport.drainInput()
 
-        val firmware = parseFirmware(query(transport, CMD_FW_VERSION, 0))
+        // A dongle that matched a CB VID/name but runs different firmware answers nothing.
+        // Fail on the first probe so the screen reports "protocol unreadable" instead of
+        // waiting out ~17 timeouts and then showing fabricated flat state.
+        val firmwareReply = query(transport, CMD_FW_VERSION, 0)
+        if (!isValidReply(firmwareReply, CMD_FW_VERSION, 0)) {
+            throw DacProtocolException("CB: firmware probe got no reply from ${profile.displayName}")
+        }
+        var validReplies = 1
+        val firmware = parseFirmware(firmwareReply)
 
         val gainReply = query(transport, CMD_DAC_OFFSET, if (profile.isTanchjimTtgk) 2 else 1)
+            .takeIf { isValidReply(it, CMD_DAC_OFFSET, 1) || isValidReply(it, CMD_DAC_OFFSET, 2) }
+            .also { if (it != null) validReplies++ }
         val globalGainDb = gainReply?.let { buffer ->
             when {
                 profile.isTanchjimTtgk && buffer.size >= 6 -> buffer[5].toInt().toDouble()
@@ -69,25 +79,37 @@ class CbDacDriver : DacDriver {
         }?.coerceIn(-12.0, 12.0) ?: 0.0
 
         val filterIndex = query(transport, CMD_DAC_FILTER, 1)
+            .takeIf { isValidReply(it, CMD_DAC_FILTER, 1) }
+            .also { if (it != null) validReplies++ }
             ?.getOrNull(4)?.toInt()?.and(0xFF)
             ?.takeIf { it in 1..5 }
             ?: 1
         val workMode = query(transport, CMD_WORK_MODE, 1)
+            .takeIf { isValidReply(it, CMD_WORK_MODE, 1) }
+            .also { if (it != null) validReplies++ }
             ?.getOrNull(4)?.toInt()?.and(0xFF)?.coerceIn(0, 1)
             ?: 0
         val outputMode = query(transport, CMD_OUTPUT_MODE, 1)
+            .takeIf { isValidReply(it, CMD_OUTPUT_MODE, 1) }
+            .also { if (it != null) validReplies++ }
             ?.getOrNull(4)?.toInt()?.and(0xFF)?.coerceIn(0, 1)
             ?: 0
 
         val balanceQueryLength = if (profile.balanceEncoding == DacBalanceEncoding.Q8_8_LE_AT_5) 2 else 4
         val leftBalance = query(transport, CMD_CHANNEL_BALANCE, balanceQueryLength, byteArrayOf(0, 0))
+            .takeIf { isValidReply(it, CMD_CHANNEL_BALANCE, balanceQueryLength) }
+            .also { if (it != null) validReplies++ }
         val rightBalance = query(transport, CMD_CHANNEL_BALANCE, balanceQueryLength, byteArrayOf(1, 0))
+            .takeIf { isValidReply(it, CMD_CHANNEL_BALANCE, balanceQueryLength) }
+            .also { if (it != null) validReplies++ }
         val channelBalance = parseBalance(profile, leftBalance, rightBalance)
 
         val flat = flatDacBands(profile.bandCount)
         val bands = flat.mapIndexed { index, fallback ->
             val reply = query(transport, CMD_EQ_DATA, 0, byteArrayOf(0, index.toByte()))
-            if (reply != null && reply.size > 36) {
+                .takeIf { isValidReply(it, CMD_EQ_DATA, 24) && it != null && it.size > 36 }
+                .also { if (it != null) validReplies++ }
+            if (reply != null) {
                 val frequency = DacBytePack.getU16Le(reply, 28)
                 val qRaw = DacBytePack.getU16Le(reply, 30)
                 val gainRaw = DacBytePack.getI16Le(reply, 32)
@@ -114,6 +136,7 @@ class CbDacDriver : DacDriver {
 
         val chipReply = query(transport, CMD_CHIP_ID, 0)
         if (isValidReply(chipReply, CMD_CHIP_ID, minLength = 2)) {
+            validReplies++
             val length = (chipReply!![3].toInt() and 0xFF).coerceIn(1, 8)
             if (4 + length <= chipReply.size) {
                 chipInfo = "Chip " + (4 until 4 + length).joinToString("") { "%02X".format(chipReply[it]) }
@@ -123,6 +146,7 @@ class CbDacDriver : DacDriver {
         if (profile.isTanchjimSpace2 || profile.supportsCbStageControls) {
             val volumeReply = query(transport, CMD_HW_VOLUME, 1)
             if (isValidReply(volumeReply, CMD_HW_VOLUME, minLength = 1)) {
+                validReplies++
                 val value = volumeReply!![4].toInt() and 0xFF
                 if (value in 0..100) {
                     hardwareVolumeAvailable = true
@@ -132,6 +156,7 @@ class CbDacDriver : DacDriver {
             if (!profile.isTanchjimTtgk) {
                 val ledReply = query(transport, CMD_DAC_LED, 1)
                 if (isValidReply(ledReply, CMD_DAC_LED, minLength = 1)) {
+                    validReplies++
                     val value = ledReply!![4].toInt() and 0xFF
                     if (value in 0..2) {
                         ledAvailable = true
@@ -142,6 +167,12 @@ class CbDacDriver : DacDriver {
         }
         if (profile.isTanchjimSpace2) {
             hardwareVolumeAvailable = true
+        }
+
+        if (validReplies < 2) {
+            throw DacProtocolException(
+                "CB: ${profile.displayName} answered only the firmware probe ($validReplies reply)",
+            )
         }
 
         val maxVolume = if (profile.brand.equals("TANCHJIM", ignoreCase = true)) 60 else 100
@@ -186,7 +217,9 @@ class CbDacDriver : DacDriver {
         }
         DacBytePack.u16Le(packet, 28, band.frequencyHz.coerceIn(10, 24_000))
         DacBytePack.u16Le(packet, 30, (band.q * 256.0).roundToInt().coerceIn(25, 16 * 256))
-        DacBytePack.u16Le(packet, 32, (band.gainDb * 256.0).roundToInt())
+        // Disabled bands send bypass coefficients; their metadata must read back as flat gain,
+        // otherwise a reconnect shows a bypassed band as an active 0 dB filter with old gain.
+        DacBytePack.u16Le(packet, 32, if (band.enabled) (band.gainDb * 256.0).roundToInt() else 0)
         packet[34] = band.filterType.cbCode.toByte()
         packet[35] = (globalGainDb.roundToInt() and 0xFF).toByte()
         packet[36] = 0

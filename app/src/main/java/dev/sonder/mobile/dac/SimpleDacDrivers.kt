@@ -178,7 +178,8 @@ class Gm55DacDriver : DacDriver {
         packet[3] = band.filterType.gm55Code.toByte()
         DacBytePack.u16Le(packet, 4, band.frequencyHz.coerceIn(10, 24_000))
         DacBytePack.u16Le(packet, 6, (band.q * 1000.0).roundToInt().coerceIn(250, 16_000))
-        DacBytePack.u16Le(packet, 8, (band.gainDb * 100.0).roundToInt())
+        // Bypass coefficients for a disabled band must be paired with flat gain metadata.
+        DacBytePack.u16Le(packet, 8, if (band.enabled) (band.gainDb * 100.0).roundToInt() else 0)
         var offset = 10
         for (coefficient in q27) {
             DacBytePack.i32Le(packet, offset, coefficient)

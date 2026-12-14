@@ -66,6 +66,24 @@ class DacBiquadTest {
     }
 
     @Test
+    fun q2_30RangeCheckUsesTransmittedNegatedAWords() {
+        val boundary = BiquadCoeffs(b0 = 0.5, b1 = 0.0, b2 = 0.0, a1 = -2.0, a2 = 0.0)
+        // a1 = -2 is representable, but the wire word -a1 = +2 is not.
+        assertFalse(DacBiquad.isRepresentableInQ2_30(boundary))
+    }
+
+    @Test
+    fun q5_27QuantizerGuardsNonFiniteCoefficients() {
+        val words = DacBiquad.quantizeQ5_27(
+            BiquadCoeffs(b0 = Double.NaN, b1 = Double.POSITIVE_INFINITY, b2 = 0.0, a1 = 0.0, a2 = 0.0),
+        )
+
+        assertEquals(0, words[0])
+        assertEquals(0, words[3])
+        assertEquals(0, words[1])
+    }
+
+    @Test
     fun quantizesGm55AsQ5_27InHardwareOrder() {
         val coefficients = DacBiquad.compute(band(gain = 6.0), sampleRate = 96_000)
         val words = DacBiquad.quantizeQ5_27(coefficients)

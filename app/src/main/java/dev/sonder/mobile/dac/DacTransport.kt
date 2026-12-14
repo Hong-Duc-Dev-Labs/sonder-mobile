@@ -29,5 +29,5 @@ interface DacTransport {
         }
     }
 
-    fun close()
+    suspend fun close()
 }

@@ -2,15 +2,21 @@ package dev.sonder.mobile.dac
 
 import android.content.Context
 import android.hardware.usb.UsbDevice
+import android.util.Log
 import dev.sonder.mobile.R
 import dev.sonder.mobile.playback.DspPeqBand
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -18,8 +24,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Owns the vendor HID session for the DAC screen: discovery, permission, driver lifecycle and
- * write operations. Every device operation is serialised on [ioMutex]; failures close the
- * transport instead of leaving a half-claimed interface behind.
+ * write operations. Every device operation is serialised on [ioMutex]; a transport is always
+ * closed off the Main thread and uncancellably, so USB fds are never released mid-transfer.
  *
  * A separate [UsbDeviceConnection] is used for vendor reports. Only the HID interface is
  * claimed, so playback's USB Host Direct stream (its own fd, audio interfaces) is unaffected.
@@ -29,7 +35,10 @@ class DacControlsController(context: Context) {
     private val gateway = DacUsbGateway(appContext)
     private val registry = DacProfileRegistry()
     private val snapshots = DacSnapshotStore(appContext)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var scope = newScope()
+
+    // Outlives stop() so a transport closed during teardown still finishes releasing its fd.
+    private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val ioMutex = Mutex()
 
     private val _state = MutableStateFlow(DacControlsUiState())
@@ -44,6 +53,7 @@ class DacControlsController(context: Context) {
     fun start() {
         if (started) return
         started = true
+        if (!scope.isActive) scope = newScope()
         gateway.registerCallbacks(
             onTopologyChanged = { refresh() },
             onPermissionResult = { granted ->
@@ -64,7 +74,12 @@ class DacControlsController(context: Context) {
         if (!started) return
         started = false
         gateway.unregisterCallbacks()
-        closeTransportLocked()
+        // Hand the transport to the cleanup scope: stop() runs on Main and must not block on IO,
+        // while scope.cancel() below would also cancel a close launched from it.
+        val transport = detachTransport()
+        if (transport != null) {
+            cleanupScope.launch { transport.close() }
+        }
         scope.cancel()
     }
 
@@ -87,69 +102,52 @@ class DacControlsController(context: Context) {
         scope.launch {
             ioMutex.withLock {
                 val ui = _state.value
-                val transport = activeTransport
-                val driver = activeDriver
-                val profile = activeProfile
-                val capabilities = ui.capabilities
-                if (ui.status != DacConnectionStatus.Ready || transport == null || driver == null ||
-                    profile == null || capabilities == null
-                ) {
-                    return@withLock
-                }
+                val transport = activeTransport ?: return@withLock
+                val driver = activeDriver ?: return@withLock
+                val profile = activeProfile ?: return@withLock
+                val capabilities = ui.capabilities ?: return@withLock
+                if (ui.status != DacConnectionStatus.Ready) return@withLock
 
                 _state.value = DacControlsState.busy(ui, busy = true)
-                val bandWrite = runCatching {
-                    driver.writeBands(transport, profile, ui.bands, ui.globalGainDb)
-                }.getOrDefault(false)
+                val bandWrite = guarded { driver.writeBands(transport, profile, ui.bands, ui.globalGainDb) }
+                    ?: false
                 if (!bandWrite) {
-                    _state.value = DacControlsState.failed(
-                        _state.value,
-                        appContext.getString(R.string.dac_error_write_failed),
-                    )
+                    failWrite(transport, R.string.dac_error_write_failed)
                     return@withLock
                 }
 
                 var extrasOk = true
                 if (capabilities.hasDacFilter) {
-                    extrasOk = extrasOk && runCatching {
-                        driver.setDacFilter(transport, profile, ui.dacFilterIndex)
-                    }.getOrDefault(false)
+                    extrasOk = guarded { driver.setDacFilter(transport, profile, ui.dacFilterIndex) } == true && extrasOk
                 }
                 if (capabilities.hasWorkMode) {
-                    extrasOk = extrasOk && runCatching {
-                        driver.setWorkMode(transport, profile, ui.workModeIndex)
-                    }.getOrDefault(false)
+                    extrasOk = guarded { driver.setWorkMode(transport, profile, ui.workModeIndex) } == true && extrasOk
                 }
                 if (capabilities.hasOutputMode) {
-                    extrasOk = extrasOk && runCatching {
-                        driver.setOutputMode(transport, profile, ui.outputModeIndex)
-                    }.getOrDefault(false)
+                    extrasOk = guarded { driver.setOutputMode(transport, profile, ui.outputModeIndex) } == true && extrasOk
                 }
                 if (capabilities.hasVolume) {
-                    extrasOk = extrasOk && runCatching {
-                        driver.setVolume(transport, profile, ui.volume)
-                    }.getOrDefault(false)
+                    extrasOk = guarded { driver.setVolume(transport, profile, ui.volume) } == true && extrasOk
                 }
                 if (capabilities.hasChannelBalance) {
-                    extrasOk = extrasOk && runCatching {
-                        driver.setChannelBalance(transport, profile, ui.channelBalance)
-                    }.getOrDefault(false)
+                    extrasOk = guarded { driver.setChannelBalance(transport, profile, ui.channelBalance) } == true &&
+                        extrasOk
                 }
                 if (capabilities.hasLedControl) {
-                    extrasOk = extrasOk && runCatching {
-                        driver.setLedMode(transport, profile, ui.ledMode)
-                    }.getOrDefault(false)
+                    extrasOk = guarded { driver.setLedMode(transport, profile, ui.ledMode) } == true && extrasOk
                 }
 
-                _state.value = if (extrasOk) {
-                    DacControlsState.applied(_state.value, appContext.getString(R.string.dac_notice_applied))
-                } else {
-                    DacControlsState.failed(
+                if (extrasOk) {
+                    _state.value = DacControlsState.applied(
                         _state.value,
-                        appContext.getString(R.string.dac_error_partial_write),
+                        appContext.getString(R.string.dac_notice_applied),
                     )
+                    persistSnapshot()
+                } else {
+                    // Keep the edits dirty: a failed output option means the session is not a
+                    // clean apply, and the stored snapshot must not claim it succeeded.
+                    failWrite(transport, R.string.dac_error_partial_write)
                 }
-                persistSnapshot()
             }
         }
     }
@@ -159,25 +157,35 @@ class DacControlsController(context: Context) {
         scope.launch {
             ioMutex.withLock {
                 val ui = _state.value
-                val transport = activeTransport
-                val driver = activeDriver
-                val profile = activeProfile
-                if (ui.status != DacConnectionStatus.Ready || transport == null || driver == null ||
-                    profile == null || ui.capabilities?.supportsFlashSave != true
+                val transport = activeTransport ?: return@withLock
+                val driver = activeDriver ?: return@withLock
+                val profile = activeProfile ?: return@withLock
+                if (ui.status != DacConnectionStatus.Ready ||
+                    ui.capabilities?.supportsFlashSave != true
                 ) {
                     return@withLock
                 }
-                _state.value = DacControlsState.busy(ui, busy = true)
-                val saved = runCatching { driver.saveToFlash(transport, profile) }.getOrDefault(false)
-                _state.value = if (saved) {
-                    DacControlsState.applied(_state.value, appContext.getString(R.string.dac_notice_saved))
-                } else {
-                    DacControlsState.failed(
-                        _state.value,
-                        appContext.getString(R.string.dac_error_flash_failed),
+                if (ui.dirty) {
+                    // Flashing would persist the DAC's old RAM curve while DataStore records the
+                    // unapplied UI values as if they had been written.
+                    _state.value = DacControlsState.failed(
+                        ui,
+                        appContext.getString(R.string.dac_error_apply_first),
                     )
+                    return@withLock
                 }
-                persistSnapshot()
+
+                _state.value = DacControlsState.busy(ui, busy = true)
+                val saved = guarded { driver.saveToFlash(transport, profile) } ?: false
+                if (saved) {
+                    _state.value = DacControlsState.applied(
+                        _state.value,
+                        appContext.getString(R.string.dac_notice_saved),
+                    )
+                    persistSnapshot()
+                } else {
+                    failWrite(transport, R.string.dac_error_flash_failed)
+                }
             }
         }
     }
@@ -187,32 +195,34 @@ class DacControlsController(context: Context) {
         scope.launch {
             ioMutex.withLock {
                 val ui = _state.value
-                val transport = activeTransport
-                val driver = activeDriver
-                val profile = activeProfile
-                if (ui.status != DacConnectionStatus.Ready || transport == null || driver == null ||
-                    profile == null
-                ) {
-                    return@withLock
-                }
+                val transport = activeTransport ?: return@withLock
+                val driver = activeDriver ?: return@withLock
+                val profile = activeProfile ?: return@withLock
+                if (ui.status != DacConnectionStatus.Ready) return@withLock
+
                 _state.value = DacControlsState.busy(ui, busy = true)
-                val reset = runCatching { driver.resetEq(transport, profile) }.getOrDefault(false)
+                val reset = guarded { driver.resetEq(transport, profile) } ?: false
                 if (!reset) {
-                    _state.value = DacControlsState.failed(
-                        _state.value,
-                        appContext.getString(R.string.dac_error_reset_failed),
-                    )
+                    failWrite(transport, R.string.dac_error_reset_failed)
                     return@withLock
                 }
+                // Write-only DSPs reload their snapshot on reconnect; drop the old curve first so
+                // reloadLocked() shows flat bands instead of resurrecting the pre-reset values.
+                val deviceKey = _state.value.device?.deviceKey
+                if (deviceKey != null) guarded { snapshots.clear(deviceKey) }
                 reloadLocked()
                 _state.value = _state.value.copy(notice = appContext.getString(R.string.dac_notice_reset))
-                persistSnapshot()
             }
         }
     }
 
     fun importSonderPeq(dspBands: List<DspPeqBand>) {
-        _state.value = DacControlsState.importDspBands(_state.value, dspBands)
+        val maxBands = _state.value.capabilities?.maxBands ?: dspBands.size
+        val notice = appContext.getString(
+            R.string.dac_notice_imported,
+            minOf(dspBands.size, maxBands),
+        )
+        _state.value = DacControlsState.importDspBands(_state.value, dspBands, notice)
     }
 
     fun updateBand(band: DacEqBand) {
@@ -268,13 +278,25 @@ class DacControlsController(context: Context) {
         }
 
         _state.value = DacControlsState.connecting(descriptor, profile)
-        val snapshot = runCatching { snapshots.snapshot(descriptor.deviceKey) }
-            .getOrNull()
+        val snapshot = guarded { snapshots.snapshot(descriptor.deviceKey) }
             ?.takeIf { it.profileId == profile.id }
         val driver = DacDriverFactory.create(profile.family)
-        val transport = withContext(Dispatchers.IO) {
+        currentCoroutineContext().ensureActive()
+        // Opening must not be cancellable half-way: with a plain withContext the result is
+        // discarded when the scope is cancelled during openDevice(), leaking the claimed
+        // interface. Owning the transport first lets the check below close it deterministically.
+        val transport = withContext(NonCancellable + Dispatchers.IO) {
             gateway.openTransport(device, reportSizeFor(profile))
         }
+
+        // If the scope was cancelled while opening, nothing else owns the claimed interface.
+        if (!currentCoroutineContext().isActive) {
+            if (transport != null) {
+                withContext(NonCancellable + Dispatchers.IO) { transport.close() }
+            }
+            currentCoroutineContext().ensureActive()
+        }
+
         if (transport == null) {
             _state.value = DacControlsState.connecting(descriptor, profile).copy(
                 status = DacConnectionStatus.Error,
@@ -284,9 +306,9 @@ class DacControlsController(context: Context) {
             return
         }
 
-        val deviceState = runCatching { driver.readState(transport, profile) }.getOrNull()
+        val deviceState = guarded { driver.readState(transport, profile) }
         if (deviceState == null) {
-            runCatching { transport.close() }
+            withContext(NonCancellable + Dispatchers.IO) { transport.close() }
             _state.value = DacControlsState.connecting(descriptor, profile).copy(
                 status = DacConnectionStatus.Error,
                 busy = false,
@@ -309,14 +331,55 @@ class DacControlsController(context: Context) {
 
     private suspend fun persistSnapshot() {
         val snapshot = _state.value.toSnapshot(System.currentTimeMillis()) ?: return
-        runCatching { snapshots.save(snapshot) }
+        guarded { snapshots.save(snapshot) }
     }
 
-    private fun closeTransportLocked() {
-        runCatching { activeTransport?.close() }
+    private fun failWrite(transport: DacTransport, messageRes: Int) {
+        val stillAttached = activeDevice?.let { device ->
+            gateway.findDacDevice()?.deviceId == device.deviceId
+        } == true
+        _state.value = if (transport.isConnected && stillAttached) {
+            DacControlsState.failed(_state.value, appContext.getString(messageRes))
+        } else {
+            DacControlsState.disconnected(
+                _state.value,
+                appContext.getString(R.string.dac_error_disconnected),
+            )
+        }
+    }
+
+    private suspend fun closeTransportLocked() {
+        val transport = detachTransport()
+        if (transport != null) {
+            withContext(NonCancellable + Dispatchers.IO) { transport.close() }
+        }
+    }
+
+    private fun detachTransport(): DacTransport? {
+        val transport = activeTransport ?: return null
         activeTransport = null
         activeDriver = null
         activeProfile = null
+        return transport
+    }
+
+    /**
+     * Runs a suspend block, turning driver failures into null but never swallowing
+     * [CancellationException]: cancellation must still tear the session down.
+     */
+    private suspend fun <T> guarded(block: suspend () -> T): T? = try {
+        block()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        Log.w(TAG, "DAC operation failed: ${error.message}")
+        null
+    }
+
+    private fun newScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private companion object {
+        private const val TAG = "SonderDac"
     }
 
     private fun reportSizeFor(profile: DacProfile): Int = when (profile.family) {

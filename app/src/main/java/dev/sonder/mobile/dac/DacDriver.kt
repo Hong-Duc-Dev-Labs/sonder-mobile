@@ -46,6 +46,9 @@ interface DacDriver {
     suspend fun setLedMode(transport: DacTransport, profile: DacProfile, mode: Int): Boolean = false
 }
 
+/** Thrown when a DAC claims a supported family but never answers the vendor protocol. */
+class DacProtocolException(message: String) : IllegalStateException(message)
+
 object DacDriverFactory {
     fun create(family: DacProtocolFamily): DacDriver = when (family) {
         DacProtocolFamily.CB -> CbDacDriver()

@@ -1,5 +1,6 @@
 package dev.sonder.mobile.dac
 
+import kotlin.math.roundToInt
 import kotlinx.serialization.Serializable
 
 enum class DacConnectionStatus {
@@ -109,13 +110,20 @@ object DacControlsState {
             bands = bands,
             globalGainDb = pickGain(deviceState, snapshot, capabilities),
             dacFilterIndex = deviceState.dacFilterIndex.coerceIn(1, 5),
-            workModeIndex = deviceState.workModeIndex.coerceIn(0, 2),
+            workModeIndex = deviceState.workModeIndex.coerceIn(0, capabilities.workModeRange()),
             outputModeIndex = deviceState.outputModeIndex.coerceIn(0, 1),
-            volume = (snapshot?.volume ?: deviceState.volume)
+            // Live hardware state always wins on a readable DAC: a stale snapshot must never
+            // push the old volume back to the dongle on Apply.
+            volume = (if (capabilities.isReadable) deviceState.volume else snapshot?.volume ?: deviceState.volume)
                 .coerceIn(0, capabilities.maxVolume),
-            channelBalance = (snapshot?.channelBalance ?: deviceState.channelBalance)
-                .coerceIn(-capabilities.channelBalanceMax, capabilities.channelBalanceMax),
-            ledMode = (snapshot?.ledMode ?: deviceState.ledMode).coerceIn(0, 2),
+            channelBalance = (
+                if (capabilities.isReadable) deviceState.channelBalance
+                else snapshot?.channelBalance ?: deviceState.channelBalance
+                ).coerceIn(-capabilities.channelBalanceMax, capabilities.channelBalanceMax),
+            ledMode = (
+                if (capabilities.isReadable) deviceState.ledMode
+                else snapshot?.ledMode ?: deviceState.ledMode
+                ).coerceIn(0, capabilities.ledRange()),
         )
     }
 
@@ -123,7 +131,9 @@ object DacControlsState {
         val capabilities = state.capabilities ?: return state
         val index = band.index
         if (index !in state.bands.indices) return state
-        val normalized = band.copy(index = index).clamped(gainRange = capabilities.gainRange())
+        val normalized = band.copy(index = index)
+            .withSupportedFilter(capabilities)
+            .clamped(gainRange = capabilities.gainRange())
         val next = state.bands.toMutableList()
         next[index] = normalized
         return state.copy(bands = next, dirty = true, error = null, notice = null)
@@ -131,7 +141,7 @@ object DacControlsState {
 
     fun setGlobalGain(state: DacControlsUiState, gainDb: Double): DacControlsUiState {
         val capabilities = state.capabilities ?: return state
-        val rounded = (gainDb * 2.0).toInt() / 2.0
+        val rounded = (gainDb * 2.0).roundToInt() / 2.0
         return state.copy(
             globalGainDb = rounded.coerceIn(capabilities.globalGainRange.start, capabilities.globalGainRange.endInclusive),
             dirty = true,
@@ -144,9 +154,16 @@ object DacControlsState {
         if (state.capabilities?.hasDacFilter != true) state
         else state.copy(dacFilterIndex = index.coerceIn(1, 5), dirty = true, error = null, notice = null)
 
-    fun setWorkMode(state: DacControlsUiState, index: Int): DacControlsUiState =
-        if (state.capabilities?.hasWorkMode != true) state
-        else state.copy(workModeIndex = index.coerceIn(0, 2), dirty = true, error = null, notice = null)
+    fun setWorkMode(state: DacControlsUiState, index: Int): DacControlsUiState {
+        val capabilities = state.capabilities ?: return state
+        if (!capabilities.hasWorkMode) return state
+        return state.copy(
+            workModeIndex = index.coerceIn(0, capabilities.workModeRange()),
+            dirty = true,
+            error = null,
+            notice = null,
+        )
+    }
 
     fun setOutputMode(state: DacControlsUiState, index: Int): DacControlsUiState =
         if (state.capabilities?.hasOutputMode != true) state
@@ -174,20 +191,35 @@ object DacControlsState {
         )
     }
 
-    fun setLedMode(state: DacControlsUiState, mode: Int): DacControlsUiState =
-        if (state.capabilities?.hasLedControl != true) state
-        else state.copy(ledMode = mode.coerceIn(0, 2), dirty = true, error = null, notice = null)
+    fun setLedMode(state: DacControlsUiState, mode: Int): DacControlsUiState {
+        val capabilities = state.capabilities ?: return state
+        if (!capabilities.hasLedControl) return state
+        return state.copy(
+            ledMode = mode.coerceIn(0, capabilities.ledRange()),
+            dirty = true,
+            error = null,
+            notice = null,
+        )
+    }
 
-    fun importDspBands(state: DacControlsUiState, dspBands: List<dev.sonder.mobile.playback.DspPeqBand>): DacControlsUiState {
+    fun importDspBands(
+        state: DacControlsUiState,
+        dspBands: List<dev.sonder.mobile.playback.DspPeqBand>,
+        notice: String? = null,
+    ): DacControlsUiState {
         val capabilities = state.capabilities ?: return state
         if (dspBands.isEmpty()) return state
         val imported = dspBandsToDacBands(dspBands, capabilities.maxBands)
-            .mapIndexed { index, band -> band.copy(index = index).clamped(gainRange = capabilities.gainRange()) }
+            .mapIndexed { index, band ->
+                band.copy(index = index)
+                    .withSupportedFilter(capabilities)
+                    .clamped(gainRange = capabilities.gainRange())
+            }
         return state.copy(
             bands = imported,
             dirty = true,
             error = null,
-            notice = "Copied ${dspBands.take(capabilities.maxBands).size} Sonder PEQ bands into the DAC editor",
+            notice = notice,
         )
     }
 
@@ -224,6 +256,18 @@ object DacControlsState {
 
     private fun DacCapabilities.gainRange(): ClosedFloatingPointRange<Double> =
         minGainDb.coerceAtMost(maxGainDb)..maxGainDb.coerceAtLeast(minGainDb)
+
+    private fun DacCapabilities.workModeRange(): Int = workModeOptions.maxOfOrNull { it.id } ?: 1
+
+    private fun DacCapabilities.ledRange(): Int = ledOptions.maxOfOrNull { it.id } ?: 1
+
+    /**
+     * Hardware DSPs only implement a subset of biquad topologies; a band carrying an
+     * unsupported shape would be sent with a mismatched filter code, so fall back to peaking.
+     */
+    private fun DacEqBand.withSupportedFilter(capabilities: DacCapabilities): DacEqBand =
+        if (capabilities.supportedFilters.isEmpty() || filterType in capabilities.supportedFilters) this
+        else copy(filterType = DacFilterType.PEAK)
 
     private fun pickGain(
         deviceState: DacDeviceState,

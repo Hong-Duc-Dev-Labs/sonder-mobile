@@ -26,7 +26,7 @@ internal class FakeDacTransport(
         return responder(request)
     }
 
-    override fun close() = Unit
+    override suspend fun close() = Unit
 }
 
 internal fun cbReply(command: Int, payload: ByteArray, size: Int = 64): ByteArray {
@@ -65,6 +65,56 @@ internal val testCbProfile = DacProfile(
     sampleRate = 96_000,
     supportsDacFilter = true,
 )
+
+/**
+ * Replies to every CB query a full readState() issues. [readState] now fails fast on a silent
+ * dongle, so codec tests need a complete, header-correct responder; individual tests override
+ * only the field they assert on.
+ */
+internal fun cbResponder(
+    firmware: String = "1.2.3",
+    bandZeroFrequency: Int = 1_000,
+    bandZeroGainRaw: Int = 512,
+    bandZeroQ: Int = 256,
+    rightBalanceMap: Int = 0,
+    rightBalanceQ8_8: Int? = null,
+): (ByteArray) -> ByteArray? = responder@{ request ->
+    when (request[2].toInt() and 0xFF) {
+        0x0C -> cbReply(0x0C, firmware.toByteArray())
+        0x03 -> cbReply(0x03, cbPayload(0x00, 0x80, 0x01)).apply { putU16Le(this, 4, 384) }
+        0x11 -> cbReply(0x11, cbPayload(2))
+        0x19 -> cbReply(0x19, cbPayload(1))
+        0x1D -> cbReply(0x1D, cbPayload(0))
+        0x16 -> {
+            val rightChannel = (request[4].toInt() and 0xFF) == 1
+            val reply = cbReply(0x16, cbPayload(0, 0, 0, 0, 0, 0))
+            if (rightBalanceQ8_8 != null) {
+                if (rightChannel) putU16Le(reply, 5, i16(rightBalanceQ8_8))
+            } else {
+                putU16Be(reply, 6, if (rightChannel) rightBalanceMap else 0)
+            }
+            reply
+        }
+        0x09 -> {
+            val bandIndex = request[5].toInt() and 0xFF
+            if (bandIndex != 0) return@responder null
+            ByteArray(64).apply {
+                this[0] = 0x4B
+                this[1] = 0x80.toByte()
+                this[2] = 0x09
+                this[3] = 24
+                putU16Le(this, 28, bandZeroFrequency)
+                putU16Le(this, 30, bandZeroQ)
+                putU16Le(this, 32, bandZeroGainRaw)
+                this[34] = DacFilterType.PEAK.cbCode.toByte()
+            }
+        }
+        0x0E -> cbReply(0x0E, cbPayload(0x12, 0x34, 0x56, 0x78))
+        0x85 -> cbReply(0x85, cbPayload(42))
+        0x18 -> cbReply(0x18, cbPayload(1))
+        else -> null
+    }
+}
 
 internal val testKtSixBandProfile = DacProfile(
     id = "test_kt6",

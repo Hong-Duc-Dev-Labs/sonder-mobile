@@ -118,7 +118,8 @@ object DacBiquad {
     }
 
     fun isRepresentableInQ2_30(coeffs: BiquadCoeffs): Boolean {
-        val values = doubleArrayOf(coeffs.b0, coeffs.b1, coeffs.b2, coeffs.a1, coeffs.a2)
+        // Check the words as they are actually transmitted: [b0, b1, b2, -a1, -a2].
+        val values = doubleArrayOf(coeffs.b0, coeffs.b1, coeffs.b2, -coeffs.a1, -coeffs.a2)
         return values.all { it.isFinite() && it in Q2_30_MIN..Q2_30_MAX }
     }
 
@@ -161,12 +162,19 @@ object DacBiquad {
 
     /** GM55 order: [b0, b2, -a1, b1, -a2]. */
     fun quantizeQ5_27(coeffs: BiquadCoeffs): IntArray = intArrayOf(
-        (coeffs.b0 * Q5_27_SCALE).roundToInt(),
-        (coeffs.b2 * Q5_27_SCALE).roundToInt(),
-        (-coeffs.a1 * Q5_27_SCALE).roundToInt(),
-        (coeffs.b1 * Q5_27_SCALE).roundToInt(),
-        (-coeffs.a2 * Q5_27_SCALE).roundToInt(),
+        toQ5_27(coeffs.b0),
+        toQ5_27(coeffs.b2),
+        toQ5_27(-coeffs.a1),
+        toQ5_27(coeffs.b1),
+        toQ5_27(-coeffs.a2),
     )
+
+    private fun toQ5_27(value: Double): Int {
+        if (!value.isFinite()) return 0
+        val scaled = value * Q5_27_SCALE
+        if (!scaled.isFinite()) return 0
+        return scaled.roundToInt()
+    }
 
     /**
      * CX31993 uses 24-bit words and a per-band gain shift so small-Q coefficient sets keep

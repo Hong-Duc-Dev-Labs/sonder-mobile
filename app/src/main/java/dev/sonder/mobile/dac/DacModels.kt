@@ -163,14 +163,24 @@ data class DacCapabilities(
     val isReadable: Boolean = true,
     val supportsFlashSave: Boolean = true,
 ) {
-    fun unsupportedFeatures(): List<String> = buildList {
-        if (!hasDacFilter) add("DAC reconstruction filter")
-        if (!hasWorkMode) add("Gain level")
-        if (!hasOutputMode) add("Amp class")
-        if (!hasVolume) add("Hardware volume")
-        if (!hasChannelBalance) add("Channel balance")
-        if (!hasLedControl) add("LED mode")
+    /** Controls this DAC does not implement; the screen maps them to localized labels. */
+    fun unsupportedFeatures(): List<DacUnsupportedFeature> = buildList {
+        if (!hasDacFilter) add(DacUnsupportedFeature.DacFilter)
+        if (!hasWorkMode) add(DacUnsupportedFeature.GainLevel)
+        if (!hasOutputMode) add(DacUnsupportedFeature.AmpClass)
+        if (!hasVolume) add(DacUnsupportedFeature.Volume)
+        if (!hasChannelBalance) add(DacUnsupportedFeature.ChannelBalance)
+        if (!hasLedControl) add(DacUnsupportedFeature.LedMode)
     }
+}
+
+enum class DacUnsupportedFeature {
+    DacFilter,
+    GainLevel,
+    AmpClass,
+    Volume,
+    ChannelBalance,
+    LedMode,
 }
 
 /** Last-known state of a DAC's on-board configuration. */

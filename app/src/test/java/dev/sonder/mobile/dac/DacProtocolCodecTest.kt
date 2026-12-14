@@ -52,45 +52,9 @@ class DacProtocolCodecTest {
 
     @Test
     fun cbStateReadDecodesFirmwareGainModesBalanceAndBands() = runTest {
-        val transport = FakeDacTransport { request ->
-            when (request[2].toInt() and 0xFF) {
-                0x0C -> cbReply(0x0C, "1.2.3".toByteArray())
-                0x03 -> cbReply(0x03, cbPayload(0x00, 0x80, 0x01)).apply { putU16Le(this, 4, 384) }
-                0x11 -> cbReply(0x11, cbPayload(2))
-                0x19 -> cbReply(0x19, cbPayload(1))
-                0x1D -> cbReply(0x1D, cbPayload(0))
-                0x16 -> {
-                    val rightChannel = (request[4].toInt() and 0xFF) == 1
-                    val reply = cbReply(0x16, cbPayload(0, 0, 0, 0))
-                    putU16Be(
-                        reply,
-                        6,
-                        if (rightChannel) CbDacDriver.deviceValueFromSlider(-1) else 0,
-                    )
-                    reply
-                }
-                0x09 -> {
-                    val bandIndex = request[5].toInt() and 0xFF
-                    if (bandIndex == 0) {
-                        val reply = ByteArray(64)
-                        reply[0] = 0x4B
-                        reply[1] = 0x80.toByte()
-                        reply[2] = 0x09
-                        putU16Le(reply, 28, 1_000)
-                        putU16Le(reply, 30, 256)
-                        putU16Le(reply, 32, 512)
-                        reply[34] = DacFilterType.PEAK.cbCode.toByte()
-                        reply
-                    } else {
-                        null
-                    }
-                }
-                0x0E -> cbReply(0x0E, cbPayload(0x12, 0x34, 0x56, 0x78))
-                0x85 -> cbReply(0x85, cbPayload(42))
-                0x18 -> cbReply(0x18, cbPayload(1))
-                else -> null
-            }
-        }
+        val transport = FakeDacTransport(
+            cbResponder(rightBalanceMap = CbDacDriver.deviceValueFromSlider(-1)),
+        )
 
         val state = CbDacDriver().readState(transport, testCbProfile)
 
@@ -112,6 +76,46 @@ class DacProtocolCodecTest {
         assertEquals(DacFilterType.PEAK, state.bands[0].filterType)
         // Missing slot replies fall back to flat defaults instead of corrupting state.
         assertEquals(0.0, state.bands[1].gainDb, 1e-9)
+    }
+
+    @Test
+    fun cbDisabledBandWritesFlatGainMetadata() = runTest {
+        val transport = FakeDacTransport()
+        CbDacDriver().writeBand(transport, testCbProfile, band.copy(enabled = false), globalGainDb = 0.0)
+
+        val packet = transport.sent.single()
+        // Metadata gain is what a reconnect reads back; it must not resurrect the old boost.
+        assertEquals(0, DacBytePack.getI16Le(packet, 32))
+        assertEquals(DacFilterType.PEAK.cbCode, packet[34].toInt() and 0xFF)
+    }
+
+    @Test
+    fun cbStateReadThrowsWhenDongleNeverAnswers() = runTest {
+        val transport = FakeDacTransport { null }
+
+        val failure = runCatching { CbDacDriver().readState(transport, testCbProfile) }.exceptionOrNull()
+
+        assertTrue(failure is DacProtocolException)
+    }
+
+    @Test
+    fun cbStateReadIgnoresFramesWithoutMatchingHeader() = runTest {
+        // Report ID 0x4B but a foreign command byte: must not be parsed as firmware.
+        val transport = FakeDacTransport { request ->
+            if ((request[2].toInt() and 0xFF) == 0x0C) {
+                ByteArray(64).apply {
+                    this[0] = 0x4B
+                    this[2] = 0x22
+                    this[3] = 0x0A
+                }
+            } else {
+                null
+            }
+        }
+
+        val failure = runCatching { CbDacDriver().readState(transport, testCbProfile) }.exceptionOrNull()
+
+        assertTrue(failure is DacProtocolException)
     }
 
     @Test
@@ -144,18 +148,7 @@ class DacProtocolCodecTest {
             brand = "TANCHJIM",
             balanceEncoding = DacBalanceEncoding.Q8_8_LE_AT_5,
         )
-        val transport = FakeDacTransport { request ->
-            when (request[2].toInt() and 0xFF) {
-                0x16 -> {
-                    val reply = cbReply(0x16, cbPayload(0, 0, 0))
-                    if ((request[4].toInt() and 0xFF) == 1) {
-                        putU16Le(reply, 5, i16(-768))
-                    }
-                    reply
-                }
-                else -> null
-            }
-        }
+        val transport = FakeDacTransport(cbResponder(rightBalanceQ8_8 = -768))
 
         val state = CbDacDriver().readState(transport, profile)
 
@@ -190,7 +183,7 @@ class DacProtocolCodecTest {
                 }
                 54 -> {
                     putU16Le(reply, 7, 1_410)
-                    reply[9] = 0
+                    reply[9] = 0x08
                 }
                 else -> return@FakeDacTransport null
             }
@@ -205,6 +198,61 @@ class DacProtocolCodecTest {
         assertEquals(3.5, state.bands[0].gainDb, 1e-9)
         assertEquals(1.41, state.bands[0].q, 1e-9)
         assertEquals(DacFilterType.PEAK, state.bands[0].filterType)
+    }
+
+    @Test
+    fun ktStateReadDecodesDisabledBand() = runTest {
+        val transport = FakeDacTransport { request ->
+            if (request[5].toInt() != 'R'.code) return@FakeDacTransport null
+            val register = request[1].toInt() and 0xFF
+            val reply = ByteArray(20)
+            reply[0] = 0x4B
+            when (register) {
+                22 -> reply[7] = 1
+                87 -> putU16Le(reply, 7, i16(0))
+                53 -> {
+                    putU16Le(reply, 7, i16(35))
+                    putU16Le(reply, 9, 500)
+                }
+                54 -> {
+                    putU16Le(reply, 7, 1_410)
+                    reply[9] = DacFilterType.PEAK.ktCode.toByte() // enable bit cleared
+                }
+                else -> return@FakeDacTransport null
+            }
+            reply
+        }
+
+        val state = KtDacDriver(isSixBand = true).readState(transport, testKtSixBandProfile)
+
+        assertEquals(500, state.bands[0].frequencyHz)
+        assertEquals(0.0, state.bands[0].gainDb, 1e-9)
+        assertEquals(false, state.bands[0].enabled)
+    }
+
+    @Test
+    fun ktDisabledBandWritesZeroGainAndClearsEnableBit() = runTest {
+        val transport = FakeDacTransport { ByteArray(20).apply { this[0] = 0x4B } }
+        val driver = KtDacDriver(isSixBand = true)
+
+        assertTrue(driver.writeBand(transport, testKtSixBandProfile, band.copy(enabled = false), 0.0))
+
+        assertEquals(2, transport.requests.size)
+        assertEquals(0, DacBytePack.getI16Le(transport.requests[0], 7))
+        val shapeWord = DacBytePack.getU16Le(transport.requests[1], 7)
+        assertEquals(0, shapeWord and 0x08)
+        assertEquals(DacFilterType.PEAK.ktCode, shapeWord and 0x07)
+    }
+
+    @Test
+    fun ktStateReadThrowsWhenNoRegisterAnswers() = runTest {
+        val transport = FakeDacTransport { null }
+
+        val failure = runCatching {
+            KtDacDriver(isSixBand = true).readState(transport, testKtSixBandProfile)
+        }.exceptionOrNull()
+
+        assertTrue(failure is DacProtocolException)
     }
 
     @Test
@@ -235,6 +283,22 @@ class DacProtocolCodecTest {
         assertEquals(quantized.b2, readI24Le(packet, 23))
         assertEquals(quantized.negA1, readI24Le(packet, 26))
         assertEquals(quantized.negA2, readI24Le(packet, 29))
+    }
+
+    @Test
+    fun gm55DisabledBandCarriesFlatGainAndBypassCoefficients() {
+        val packet = Gm55DacDriver().buildBandPacket(band.copy(enabled = false))
+
+        assertEquals(0, DacBytePack.getU16Le(packet, 8))
+        val bypass = DacBiquad.quantizeQ5_27(BiquadCoeffs.BYPASS)
+        bypass.forEachIndexed { index, value ->
+            val offset = 10 + index * 4
+            val actual = (packet[offset].toInt() and 0xFF) or
+                ((packet[offset + 1].toInt() and 0xFF) shl 8) or
+                ((packet[offset + 2].toInt() and 0xFF) shl 16) or
+                (packet[offset + 3].toInt() shl 24)
+            assertEquals(value, actual)
+        }
     }
 
     @Test

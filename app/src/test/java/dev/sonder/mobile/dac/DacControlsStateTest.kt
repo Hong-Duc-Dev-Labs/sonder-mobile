@@ -147,6 +147,7 @@ class DacControlsStateTest {
                 DspPeqBand(kind = DspBandKind.Notch, freqHz = 1_200.0, gainDb = -3.5, q = 2.0),
                 DspPeqBand(kind = DspBandKind.HighShelf, freqHz = 8_000.0, gainDb = 4.0, q = 0.7),
             ),
+            notice = "imported",
         )
 
         assertEquals(3, imported.bands.size)
@@ -155,7 +156,59 @@ class DacControlsStateTest {
         assertEquals(DacFilterType.HIGH_SHELF, imported.bands[1].filterType)
         assertEquals(0.0, imported.bands[2].gainDb, 1e-9)
         assertTrue(imported.dirty)
-        assertNotNull(imported.notice)
+        assertEquals("imported", imported.notice)
+    }
+
+    @Test
+    fun readableDevicePrefersLiveVolumeOverStaleSnapshot() {
+        val staleSnapshot = DacSnapshot(
+            deviceKey = device.deviceKey,
+            profileId = testCbProfile.id,
+            volume = 5,
+            channelBalance = -9,
+            ledMode = 0,
+        )
+        val liveState = DacDeviceState(
+            bands = flatDacBands(3),
+            volume = 80,
+            channelBalance = 4,
+            ledMode = 1,
+            hardwareVolumeAvailable = true,
+            ledAvailable = true,
+        )
+
+        val state = DacControlsState.ready(
+            device = device,
+            profile = testCbProfile,
+            capabilities = capabilities,
+            deviceState = liveState,
+            snapshot = staleSnapshot,
+        )
+
+        // Apply would otherwise push the stale volume back to the dongle.
+        assertEquals(80, state.volume)
+        assertEquals(4, state.channelBalance)
+        assertEquals(1, state.ledMode)
+    }
+
+    @Test
+    fun unsupportedFilterTypesCoerceToPeak() {
+        val limited = capabilities.copy(
+            supportedFilters = listOf(DacFilterType.PEAK, DacFilterType.LOW_SHELF),
+        )
+        val state = readyState().let { DacControlsState.withCapabilities(it, limited) }
+
+        val edited = DacControlsState.updateBand(
+            state,
+            state.bands[0].copy(filterType = DacFilterType.HIGH_PASS),
+        )
+        assertEquals(DacFilterType.PEAK, edited.bands[0].filterType)
+
+        val imported = DacControlsState.importDspBands(
+            state,
+            listOf(DspPeqBand(kind = DspBandKind.HighShelf, freqHz = 6_000.0, gainDb = 3.0, q = 0.7)),
+        )
+        assertEquals(DacFilterType.PEAK, imported.bands[0].filterType)
     }
 
     @Test
