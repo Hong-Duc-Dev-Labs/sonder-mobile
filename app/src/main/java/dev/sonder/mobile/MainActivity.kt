@@ -151,6 +151,7 @@ import dev.sonder.mobile.ui.components.LocalSonderBottomContentPadding
 import dev.sonder.mobile.ui.components.NowPlayingSheet
 import dev.sonder.mobile.ui.components.computeBottomContentPadding
 import dev.sonder.mobile.ui.screens.AlbumDetailScreen
+import dev.sonder.mobile.ui.screens.DacCustomControlsScreen
 import dev.sonder.mobile.ui.screens.ArtistDetailScreen
 import dev.sonder.mobile.ui.screens.HistoryStatsScreen
 import dev.sonder.mobile.ui.screens.HomeScreen
@@ -196,6 +197,7 @@ private sealed interface NavDestination {
     data object Settings : NavDestination
     data object Pair : NavDestination
     data object HistoryStats : NavDestination
+    data object DacControls : NavDestination
     data class Album(val id: Long) : NavDestination
     data class Artist(val id: Long) : NavDestination
     data class Playlist(val id: Long) : NavDestination
@@ -434,7 +436,8 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
         val isDetailDestination = destination is NavDestination.Album ||
             destination is NavDestination.Artist ||
             destination is NavDestination.Playlist ||
-            destination == NavDestination.HistoryStats
+            destination == NavDestination.HistoryStats ||
+            destination == NavDestination.DacControls
 
         BackHandler(enabled = !nowPlayingOpen && destination == NavDestination.Pair) {
             destination = NavDestination.Settings
@@ -449,9 +452,12 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
 
         val useNavigationRail = windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact
         val isHomeSelected = destination == NavDestination.Home
-        val isLibrarySelected = destination == NavDestination.Library || isDetailDestination
+        val isLibrarySelected = destination == NavDestination.Library ||
+            (isDetailDestination && destination != NavDestination.DacControls)
         val isSearchSelected = destination == NavDestination.Search
-        val isSettingsSelected = destination == NavDestination.Settings || destination == NavDestination.Pair
+        val isSettingsSelected = destination == NavDestination.Settings ||
+            destination == NavDestination.Pair ||
+            destination == NavDestination.DacControls
 
         val selectHome = {
             destination = NavDestination.Home
@@ -727,6 +733,10 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                                             scope.launch { localScanner.removeRoot(rootId) }
                                         },
                                         onSelectAudioOutput = { playback.selectAudioOutput(it) },
+                                        onOpenDacControls = {
+                                            previousRoot = NavDestination.Settings
+                                            destination = NavDestination.DacControls
+                                        },
                                         usbDirectEnabled = usbDirectEnabled,
                                         onToggleUsbDirect = { enabled ->
                                             scope.launch { sourcePrefs.setUsbDirectEnabled(enabled) }
@@ -758,7 +768,7 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                             }
 
                             AnimatedContent(
-                                targetState = detailDestination,
+                                targetState = detailDestination.takeUnless { it == NavDestination.DacControls },
                                 modifier = Modifier.fillMaxSize(),
                                 transitionSpec = {
                                     if (reduced) {
@@ -854,6 +864,14 @@ private fun SonderMobileRoot(windowSizeClass: WindowSizeClass) {
                                     )
                                     else -> Unit
                                 }
+                            }
+
+                            if (detailDestination == NavDestination.DacControls) {
+                                DacCustomControlsScreen(
+                                    dspSettings = dspSettings,
+                                    onBack = { destination = previousRoot },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
                             }
                         }
 
