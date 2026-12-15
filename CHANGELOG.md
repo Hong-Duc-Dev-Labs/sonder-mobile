@@ -5,6 +5,19 @@ All notable changes to **Sonder Mobile** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2026-12-15
+
+### Added
+- **Advanced USB DAC Controls**: Added a Material 3 DAC Controls screen with hardware PEQ, filters, gain, volume, balance, and per-device snapshot persistence for supported USB DACs (CB/TTGK, KT02H20/KT0231H, CX31993, GM55).
+- **USB DAC Vendor Transport & Profiles**: Added HID/EP0 vendor transport, device profile registry, and capability detection for vendor DSP control.
+
+### Fixed
+- USB permission handling on Android 12+ when the system withholds `EXTRA_PERMISSION_GRANTED`, now surfacing permission errors in the DAC screen.
+- Prefer live volume/balance/LED values over the stored snapshot on readable DACs.
+- Honor bypassed KT bands on reads/writes with clamped non-zero Q, validate CB reply headers and Q2.30 ranges, and flatten bypassed CB/GM55 gain metadata.
+- Close USB/HID transports on every failure path including cancellation, and clear the snapshot on EQ reset with flash save blocked while dirty.
+- DAC UI fixes: inverted L/R balance label, empty DAC options card, unsupported filter import, log frequency slider, single busy spinner, and localized unsupported-feature labels.
+
 ## [0.1.1] - 2026-12-02
 
 ### Added
